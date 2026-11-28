@@ -198,3 +198,13 @@ def xbox_cover(ident: str):
     if not path.is_file():
         raise HTTPException(404, "No cached Xbox cover")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+@router.get("/art/wii/{ident}", include_in_schema=False)
+def wii_cover(ident: str):
+    from retrodb.providers.wii_art import CACHE, ID, valid_cover
+    if not ID.fullmatch(ident):
+        raise HTTPException(404, "Invalid Wii disc ID")
+    path = CACHE / (ident + ".png")
+    if not valid_cover(path):
+        raise HTTPException(404, "No cached Wii cover")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
