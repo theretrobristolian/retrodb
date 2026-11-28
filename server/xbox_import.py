@@ -14,12 +14,14 @@ WORKSPACE = Path('/var/lib/retrodb/work/xbox')
 RESERVE = 1024 ** 3
 
 class SpaceError(ValueError):
-    pass
+    def __init__(self, path, message):
+        super().__init__(message)
+        self.path = Path(path)
 
 def require_space(path, needed):
     free = shutil.disk_usage(path).free
     if free < needed + RESERVE:
-        raise SpaceError(f'Insufficient space on {path}: {free / 1024**3:.2f} GiB free; {(needed + RESERVE) / 1024**3:.2f} GiB required including reserve')
+        raise SpaceError(path, f'Insufficient space on {path}: {free / 1024**3:.2f} GiB free; {(needed + RESERVE) / 1024**3:.2f} GiB required including reserve')
 
 def archive_size(seven, source):
     result = subprocess.run([seven, 'l', '-slt', '--', str(source.resolve())], capture_output=True, text=True, errors='replace')
@@ -187,7 +189,8 @@ def main():
     for name in ("z-done", "z-error"):
         archive_dir(a.root, name)
     selected = sources[:a.limit]
-    done = errors = review = attempted = 0
+    done = errors = review = skipped = attempted = 0
+    skipped_names = []
     for i, source in enumerate(selected, 1):
         print(f'\n[{i}/{len(selected)}] {source.name}', flush=True)
         attempted += 1
@@ -197,13 +200,20 @@ def main():
             else:
                 errors += 1
         except SpaceError as e:
+            if e.path.is_relative_to(WORKSPACE):
+                skipped += 1
+                skipped_names.append(source.name)
+                print("[SKIP] Local workspace:", source.name, e, flush=True)
+                continue
             review += 1
-            print("[STOP]", source.name, e, flush=True)
+            print("[STOP] NAS capacity:", source.name, e, flush=True)
             break
         except (OSError, ValueError, subprocess.CalledProcessError) as e:
             review += 1
             print("REVIEW", source.name, e)
-    print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Not attempted: {len(selected)-attempted}')
+    print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Skipped (local space): {skipped} | Not attempted: {len(selected)-attempted}')
+    for name in skipped_names:
+        print('[DEFERRED]', name)
     if errors or review:
         raise SystemExit(1)
 
