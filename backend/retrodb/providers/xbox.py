@@ -40,3 +40,66 @@ def lookup(ident, digest):
                 temp.replace(art)
     return {"title": data.get("name", ""), "artwork": art.name if art.is_file() else "",
             "source": "xemu XDB", "releases": data.get("releases", [])}
+
+def release_index():
+    """Cache public MobCat table; match only exact executable checksums."""
+    from html.parser import HTMLParser
+    import time
+    path = CACHE / "releases.json"
+    try:
+        if time.time() - path.stat().st_mtime < 7 * 86400:
+            return json.loads(path.read_text())
+    except (OSError, ValueError):
+        pass
+    class Table(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.rows = []
+            self.row = None
+            self.cell = None
+        def handle_starttag(self, tag, attrs):
+            if tag == "tr":
+                self.row = []
+            elif tag == "td" and self.row is not None:
+                self.cell = []
+        def handle_data(self, data):
+            if self.cell is not None:
+                self.cell.append(data)
+        def handle_endtag(self, tag):
+            if tag == "td" and self.cell is not None:
+                self.row.append(" ".join(" ".join(self.cell).split()))
+                self.cell = None
+            elif tag == "tr" and self.row is not None:
+                self.rows.append(self.row)
+                self.row = None
+    try:
+        response = httpx.get(MOB, timeout=45, follow_redirects=True)
+        response.raise_for_status()
+        parser = Table()
+        parser.feed(response.text)
+        result = {}
+        for row in parser.rows:
+            if len(row) != 12 or not re.fullmatch(r"[0-9A-Fa-f]{8}", row[1]):
+                continue
+            digest = re.search(r"\b[0-9A-Fa-f]{32}\b", row[11])
+            region = re.search(r"\((USA|Europe|Japan|World|Asia|Australia|Germany|France|Spain|Italy|Korea|Brazil|Canada)(?:,\s*(?:USA|Europe|Japan|World|Asia|Australia|Germany|France|Spain|Italy|Korea|Brazil|Canada))*\)", row[4], re.I)
+            if digest and region:
+                key = digest[0].upper()
+                value = {"id": row[1].upper(), "region": region[0][1:-1], "publisher": row[6]}
+                if key in result and result[key] != value:
+                    result[key] = {}
+                else:
+                    result[key] = value
+        if len(result) < 100:
+            raise ValueError("Unexpected MobCat table format")
+        CACHE.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(result))
+        temp.replace(path)
+        return result
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        print("[WARN] MobCat release cache:", type(exc).__name__)
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}
