@@ -760,7 +760,10 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
                 ra_cell = '<span class="ra-soft" title="' + escape(details, quote=True) + '">' + label + '</span>'
         if item_slug(item) == "xbox":
             disc_cell = '<span class="pill">XISO</span>'
-            region_flag, region_label = disc_region(item.filename, "sega-32x")
+            retail = re.search(r"Retail region: ([^;]+)", item.ra_hash_error or "")
+            region_flag, region_label = disc_region("(" + retail[1] + ")" if retail else item.filename, "sega-32x")
+            if retail:
+                region_label = retail[1] + " (MobCat exact XBE checksum)"
             if region_label == "Region unknown":
                 match = re.search(r"XBE region mask: ([0-9A-F]+)", item.ra_hash_error or "")
                 if match:
@@ -814,7 +817,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
 <div class="panel library-scroll"><table><thead><tr><th data-column="title">Game</th><th data-column="disc">{"Type" if sega32_only or dreamcast_only or gamecube_only or xbox_only else "Disc ID"}</th>
 <th data-column="region">Region</th>{'' if no_ra else '<th data-column="ra" title="RetroAchievements">RA</th>'}{'<th data-column="flycast">Flycast online</th>' if dreamcast_only else ''}</tr></thead>
 <tbody>{''.join(rows) or ('<tr><td colspan="3">No games match the current filters.</td></tr>' if no_ra else '<tr><td colspan="4">No games match the current filters.</td></tr>')}</tbody></table></div>
-<p class="muted">{'Xbox regions are filename labels or XBE permitted regions, not verified retail release regions.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'Dreamcast CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements; Flycast online is not yet tested.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
+<p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'Dreamcast CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements; Flycast online is not yet tested.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
 <div class="toolbar">{prev_link}{next_link}</div>
 <script>
 (function() {{
@@ -996,7 +999,11 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                    'alt="RetroAchievements game icon" loading="lazy">' if icon_url else '')
     # Choose only one cover, with RA preferred and PSBBN on load failure.
     # The fallback is never displayed alongside the preferred artwork.
-    if ps3_cover_url or (platform and platform.slug == "xbox"):
+    if platform and platform.slug == "xbox" and disc_id(item):
+        artwork = (f'<img class="game-cover" src="/art/xbox/{disc_id(item)}" alt="Xbox game cover" loading="lazy" '
+                   'onerror="this.hidden=true;this.nextElementSibling.hidden=false">'
+                   '<p class="muted" hidden>No Xbox cover cached yet.</p>')
+    elif ps3_cover_url:
         artwork = (f'<img class="game-cover" src="/art/thegamesdb/{item.id}" alt="Game box art" loading="lazy">'
                    if tgdb.get("artwork") else '<p class="muted">No verified cover art cached for this release yet.</p>')
     elif box_url:
@@ -1076,7 +1083,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
         extra_info += detail("Genres", ", ".join(extra["genres"][:4]))
     meta_panel = ('<div class="info-pairs">' + release + '</div>') if release else '<p class="muted">No release metadata available yet.</p>'
     online_panel = online_details(online) if online else ""
-    source_label = ("Xbox XBE / local filename; optional TheGamesDB metadata" if platform and platform.slug == "xbox" else "Wii disc ID / folder; optional GameTDB and RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
+    source_label = ("Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; optional GameTDB and RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
                     else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
                     else "RetroAchievements")
     if extra:
@@ -1106,7 +1113,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
             )
     collection_panel = (f'<section class="card"><h2>Your copy</h2>'
                         f'{detail("Console", platform.name if platform else None)}'
-                        f'{detail("Disc ID", disc_id(item)) if not (platform and platform.slug == "sega-32x") else detail("Release type", sega32x_type(item.filename, item.ra_game_title or ""))}'
+                        f'{detail("Title ID" if platform and platform.slug == "xbox" else "Disc ID", disc_id(item)) if not (platform and platform.slug == "sega-32x") else detail("Release type", sega32x_type(item.filename, item.ra_game_title or ""))}'
                         f'{detail("Region", disc_region(disc_id(item), platform.slug)[0] + " " + disc_region(disc_id(item), platform.slug)[1]) if platform and platform.slug in ("playstation-3", "wii") else ""}'
                         f'{detail("RA result", sega32x_ra_label(item, ra_supported(item, "sega-32x"))) if platform and platform.slug == "sega-32x" else ""}'
                         f'{detail("RA result", "Wii disc identified; RA title candidate only — disc hash not verified") if platform and platform.slug == "wii" else ""}'
