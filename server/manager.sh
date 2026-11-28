@@ -217,7 +217,7 @@ export_csv() {
   sudo chown "$(id -un):$(id -gn)" "$EXPORT" || return 1
   [[ -f "$ps3_csv" ]] && sudo chown "$(id -un):$(id -gn)" "$ps3_csv"
   [[ -f "$psp_csv" ]] && sudo chown "$(id -un):$(id -gn)" "$psp_csv"
-  local wii_csv="-" cd_csv="-" dc_csv="-" gc_csv="-" x32_csv="-"
+  local wii_csv="-" cd_csv="-" dc_csv="-" gc_csv="-" x32_csv="-" saturn_csv="-"
   local spec name root routine report target
   # One ordered registry for the standalone platform audit handlers.
   # Future settings can supply enabled slugs here without changing handlers.
@@ -226,6 +226,7 @@ export_csv() {
     'Nintendo Wii|roms/nintendo/wii|wii_audit|RetroDB-Nintendo-Wii-Audit.csv|wii_csv'
     'Sega 32X|roms/sega/32x|sega32x_audit|RetroDB-Sega-32X-Audit.csv|x32_csv'
     'Sega Mega CD|roms/sega/megacd|megacd_audit|RetroDB-Sega-Mega-CD.csv|cd_csv'
+    'Sega Saturn|roms/sega/saturn|saturn_audit|RetroDB-Sega-Saturn.csv|saturn_csv'
     'Sega Dreamcast|roms/sega/dreamcast|dreamcast_audit|RetroDB-Sega-Dreamcast.csv|dc_csv'
   )
   for spec in "${platforms[@]}"; do
@@ -1348,7 +1349,14 @@ saturn_audit() {
   saturn_scan "$root" audit --output "$report" || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" || return 1
   chmod 0600 "$report"
-  echo "[READY] $report"
+  local staged="/var/lib/retrodb/reports/saturn-portal-sync.csv" rc=0
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.saturn_sync --audit "$staged" --mount-root "$MOUNT" || rc=$?
+  sudo rm -f "$staged"
+  (( rc == 0 )) || return "$rc"
+  echo '[READY] Sega Saturn available at /library/saturn'
 }
 
 saturn_rename() {
