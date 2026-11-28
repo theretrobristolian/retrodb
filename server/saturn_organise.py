@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import uuid
 import xml.etree.ElementTree as ET
@@ -152,7 +153,7 @@ def dat_index(path):
                 result[key].add(name)
     return result
 
-def exact_dat(blocks,index):
+def exact_dat(blocks,index,cache=None):
     if not index:
         return ""
     # For merged BINs reconstruct original track boundaries using INDEX 00
@@ -163,7 +164,15 @@ def exact_dat(blocks,index):
         if starts[0]!=0:
             return ""
         ends=starts[1:]+[b["frames"]*b["width"]]
-        with b["path"].open("rb") as f:
+        path=b["path"]
+        stat=path.stat()
+        key=json.dumps([str(path),stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns,stat.st_ino,b["width"],starts],separators=(",",":"))
+        cached=cache.execute("SELECT parts FROM tracks WHERE key=?",(key,)).fetchone() if cache is not None else None
+        if cached:
+            parts.extend(tuple(x) for x in json.loads(cached[0]))
+            continue
+        segment=[]
+        with path.open("rb") as f:
             for start,end in zip(starts,ends):
                 f.seek(start)
                 h=hashlib.sha1()
@@ -174,7 +183,14 @@ def exact_dat(blocks,index):
                         raise ValueError("Truncated BIN")
                     h.update(chunk)
                     left-=len(chunk)
-                parts.append((end-start,h.hexdigest()))
+                segment.append((end-start,h.hexdigest()))
+        after=path.stat()
+        if (after.st_size,after.st_mtime_ns,after.st_ctime_ns,after.st_ino)!=(stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns,stat.st_ino):
+            raise ValueError("Disc changed during checksum verification")
+        parts.extend(segment)
+        if cache is not None:
+            cache.execute("INSERT OR REPLACE INTO tracks VALUES (?,?)",(key,json.dumps(segment)))
+            cache.commit()
     names=index.get(tuple(parts),set())
     return next(iter(names)) if len(names)==1 else ""
 
@@ -334,8 +350,10 @@ def reconcile(entries, lookup):
         # Different regional names may only be joined through a unique RA
         # catalogue alias or an exact matching local title with a verified ID.
         if len(ids)!=1:
-            row.update(collection_status="REVIEW",recommended_action="Check alternate titles or RA catalogue manually",
-                       reason="No unique RA title identity; no automatic replacement recommendation")
+            if not ids and row.get("redump_status")=="VERIFIED_TRACKS":
+                row.update(collection_status="VERIFIED_RA_UNLISTED",recommended_action="Keep verified dump; RA identity unresolved, recheck catalogue later",reason="Exact Redump track match; no RA identity resolved by title, alias or local product number. Not evidence that no RA listing exists.")
+            else:
+                row.update(collection_status="REVIEW",recommended_action="Check alternate titles or RA catalogue manually",reason="No unique RA title identity; no automatic replacement recommendation")
             continue
         ident = next(iter(ids))
         game = games[ident]
@@ -397,7 +415,7 @@ def enrich_actions(rows, hashes_dir):
 
 
 def write_actions(path,rows):
-    fields=("collection_status","candidate_ra_id","candidate_ra_title","title","recommended_release","recommended_region","ra_game_url","recommended_action","registered_hashes","reason","identity_evidence","translation_note")
+    fields=("collection_status","candidate_ra_id","candidate_ra_title","title","recommended_release","recommended_region","ra_game_url","recommended_action","registered_hashes","reason","identity_evidence","translation_note","redump_status","redump_release","integrity_note")
     grouped={}
     for row in rows:
         if row["collection_status"] not in ("ALTERNATIVE_REQUIRED","REVIEW"):
@@ -413,7 +431,7 @@ def write_actions(path,rows):
         w.writerows(sorted(grouped.values(),key=lambda r:(r["collection_status"],r["title"].casefold())))
 
 
-def scan(root,hasher,lookup,index,rename_from_dat=True):
+def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None):
     paths=list(discover(root))
     entries=[]; references=Counter(); claimed=set()
     cues=[p for p in paths if p.suffix.lower()==".cue"]
@@ -443,7 +461,7 @@ def scan(root,hasher,lookup,index,rename_from_dat=True):
             row.update(ra_hash=h,ra_status="AMBIGUOUS" if len(games)>1 else "UNMATCHED")
             if game:
                 row.update(ra_game_id=game["ID"],ra_title=game["Title"],ra_status="SUPPORTED" if int(game.get("NumAchievements") or 0)>0 else "NO_SET")
-            exact=exact_dat(blocks,index)
+            exact=exact_dat(blocks,index,cache)
             if index:
                 print(f"  [REDUMP] {exact or 'No exact ordered track match'}",flush=True)
             row.update(redump_release=exact,redump_status="VERIFIED_TRACKS" if exact else "NO_EXACT_MATCH" if index else "NO_CATALOGUE",integrity_note="All ordered track sizes and SHA-1 hashes match reference" if exact else "No exact ordered track match; may be patched, alternate revision, track layout difference or damaged; not proof of corruption" if index else "Redump DAT unavailable; full disc integrity not independently verified")
@@ -539,6 +557,8 @@ def main():
     p.add_argument("--hasher",type=Path,default=Path("/opt/retrodb-tools/RAHasher"))
     p.add_argument("--ra-catalogue",type=Path)
     p.add_argument("--redump-dat",type=Path)
+    p.add_argument("--checksum-cache",type=Path,default=Path("/var/cache/retrodb/providers/redump/saturn-tracks-v1.sqlite"))
+    p.add_argument("--force-checksums",action="store_true")
     p.add_argument("--output",type=Path)
     p.add_argument("--enrich-only",type=Path,help="Reuse completed audit CSV; no ROM reads")
     p.add_argument("--actions",type=Path)
@@ -573,7 +593,19 @@ def main():
     index=dat_index(a.redump_dat)
     if a.redump_dat and not index:
         p.error("Redump DAT contains no usable ordered BIN track hashes")
-    entries=scan(a.root,a.hasher,load_ra(a.ra_catalogue),index,rename_from_dat=a.mode!="audit")
+    cache=None
+    if index and a.mode=="audit":
+        a.checksum_cache.parent.mkdir(parents=True,exist_ok=True)
+        cache=sqlite3.connect(a.checksum_cache,timeout=30)
+        cache.execute("CREATE TABLE IF NOT EXISTS tracks (key TEXT PRIMARY KEY, parts TEXT NOT NULL)")
+        if a.force_checksums:
+            cache.execute("DELETE FROM tracks")
+            cache.commit()
+    try:
+        entries=scan(a.root,a.hasher,load_ra(a.ra_catalogue),index,rename_from_dat=a.mode!="audit",cache=cache)
+    finally:
+        if cache is not None:
+            cache.close()
     for cue,blocks,text,row in entries:
         if row["status"]!="VALID":
             print(row["status"],cue.relative_to(a.root),"->",row["target"],row["reason"])
