@@ -97,6 +97,7 @@ if [[ $CHECK_ONLY == true ]]; then
     elif dpkg-query -W postgresql >/dev/null 2>&1; then
         warn 'PostgreSQL is installed but not running.'
     fi
+    bash "$SOURCE_ROOT/server/install-xbox-tools.sh" --check || warn 'Xbox conversion dependencies are missing.'
     log 'Check complete; no changes were made.'
     exit 0
 fi
@@ -119,6 +120,7 @@ fi
 
 run_step 'Creating application directories' install -d -o root -g "$APP_GROUP" -m 0750 "$APP_ROOT" "$CONFIG_DIR" "$BACKUP_DIR"
 run_step 'Creating writable data directories' install -d -o "$APP_USER" -g "$APP_GROUP" -m 0750 "$DATA_DIR" "$CACHE_DIR" "$LOG_DIR"
+run_step 'Installing Xbox conversion dependencies' bash "$SOURCE_ROOT/server/install-xbox-tools.sh"
 run_step 'Installing verified RetroAchievements hash engine' bash "$SOURCE_ROOT/server/install-rahasher.sh"
 
 if [[ ! -f $CONFIG_DIR/retrodb.env ]]; then
