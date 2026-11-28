@@ -1370,20 +1370,27 @@ saturn_audit() {
 
 saturn_rename() {
   local root="$MOUNT/roms/sega/saturn" rwroot="$PILOT_ROOT/roms/sega/saturn"
-  local journal_dir="$HOME/retrodb-exports/saturn-rename-journals" answer source journal rc=0
+  local journal_dir="$HOME/retrodb-exports/saturn-rename-journals" answer source journal plan rc=0
   mount_ready || return 1
   saturn_catalogue || return 1
-  saturn_scan "$root" preview || return 1
+  plan="$(sudo mktemp /var/tmp/retrodb-saturn-plan.XXXXXXXX)" || return 1
+  saturn_scan "$root" preview --plan "$plan" || { sudo rm -f "$plan"; return 1; }
+  if sudo python3 -c 'import json,sys; sys.exit(0 if not json.load(open(sys.argv[1])) else 1)' "$plan"; then
+    sudo rm -f "$plan"
+    echo "[OK] No eligible rename candidates."
+    return 0
+  fi
   read -rp 'Type RENAME SATURN to flatten and merge verified discs (originals retained): ' answer
-  [[ "$answer" == "RENAME SATURN" ]] || return 0
-  source="$(retronas_cifs_source)" || return 1
-  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
-  if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active.'; return 1; fi
-  mkdir -p -m 0700 "$journal_dir" || return 1
+  [[ "$answer" == "RENAME SATURN" ]] || { sudo rm -f "$plan"; return 0; }
+  source="$(retronas_cifs_source)" || { sudo rm -f "$plan"; return 1; }
+  sudo install -d -m 0700 "$PILOT_ROOT" || { sudo rm -f "$plan"; return 1; }
+  if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active.'; sudo rm -f "$plan"; return 1; fi
+  mkdir -p -m 0700 "$journal_dir" || { sudo rm -f "$plan"; return 1; }
   journal="$journal_dir/merge-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
   sudo mount -t cifs "$source" "$PILOT_ROOT" \
-    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
-  ( umask 077; saturn_scan "$rwroot" apply --journal "$journal" --confirm "RENAME SATURN" ) || rc=$?
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || { sudo rm -f "$plan"; return 1; }
+  ( umask 077; saturn_scan "$rwroot" apply --journal "$journal" --plan "$plan" --confirm "RENAME SATURN" ) || rc=$?
+  sudo rm -f "$plan"
   sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
   echo "[INFO] Saturn journal: $journal"
   (( rc == 0 )) || return "$rc"
