@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Recursive Saturn inventory and conservative single-BIN conversion."""
+import argparse
+from collections import Counter, defaultdict
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import uuid
+import xml.etree.ElementTree as ET
+from report_megacd_audit import parse, HASH, INDEX
+from megacd_rename import write_verified, digest, record, canonical_name
+from xbox_import import move_new
+
+FIELDS = ("title","folder","filename","tracks","files","size_bytes","serial","status",
+          "ra_hash","ra_game_id","ra_title","ra_status","reason","collection_status",
+          "candidate_ra_id","local_alternative","target","naming_source","header_region")
+def excluded(name):
+    return name.startswith((".", "OLD_", "NEW_")) or name.casefold() in {"z-done","z-error","z-originals"}
+
+def discover(root):
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not excluded(d) and not (Path(folder)/d).is_symlink())
+        for name in sorted(files):
+            p = Path(folder)/name
+            if not excluded(name) and not p.is_symlink() and p.suffix.lower() in (".cue",".bin"):
+                yield p
+
+def ra_hash(cue, hasher):
+    p = subprocess.run([str(hasher), "39", str(cue)], capture_output=True, text=True, timeout=180)
+    hits = HASH.findall(p.stdout)
+    if p.returncode or not hits:
+        raise ValueError("Saturn RAHasher failed")
+    return hits[-1].lower()
+
+def load_ra(path):
+    index = defaultdict(dict)
+    if path and path.is_file():
+        for game in json.loads(path.read_text()):
+            if int(game.get("ConsoleID",39)) != 39:
+                continue
+            for h in game.get("Hashes",[]):
+                if isinstance(h,str) and HASH.fullmatch(h):
+                    index[h.lower()][str(game["ID"])] = game
+    return index
+
+def header(blocks):
+    b = blocks[0]
+    t = b["tracks"][0]
+    if t["mode"] == "AUDIO":
+        raise ValueError("First track is audio")
+    start = next(f for i,f in t["indexes"] if i==1)
+    with b["path"].open("rb") as f:
+        f.seek(start*b["width"] + (16 if b["width"]==2352 else 0))
+        data = f.read(512)
+    if not data.startswith(b"SEGA SEGASATURN"):
+        raise ValueError("Saturn boot header not found")
+    return tuple(data[a:z].decode("ascii",errors="replace").strip() for a,z in ((0x20,0x2a),(0x40,0x4a),(0x60,0xd0)))
+
+def dat_index(path):
+    result = defaultdict(set)
+    if path:
+        for game in ET.parse(path).getroot().iter():
+            if game.tag not in ("game","machine"):
+                continue
+            name=game.get("name","")
+            roms=[r for r in game.findall("rom") if r.get("name","").lower().endswith(".bin")]
+            if name and roms and all(r.get("sha1") and r.get("size") for r in roms):
+                key=tuple((int(r.get("size")),r.get("sha1").lower()) for r in roms)
+                result[key].add(name)
+    return result
+
+def exact_dat(blocks,index):
+    if not index:
+        return ""
+    # For merged BINs reconstruct original track boundaries using INDEX 00
+    # when present; only accept an exact full ordered track checksum match.
+    parts=[]
+    for b in blocks:
+        starts=[t["indexes"][0][1]*b["width"] for t in b["tracks"]]
+        if starts[0]!=0:
+            return ""
+        ends=starts[1:]+[b["frames"]*b["width"]]
+        with b["path"].open("rb") as f:
+            for start,end in zip(starts,ends):
+                f.seek(start)
+                h=hashlib.sha1()
+                left=end-start
+                while left:
+                    chunk=f.read(min(left,1024*1024))
+                    if not chunk:
+                        raise ValueError("Truncated BIN")
+                    h.update(chunk)
+                    left-=len(chunk)
+                parts.append((end-start,h.hexdigest()))
+    names=index.get(tuple(parts),set())
+    return next(iter(names)) if len(names)==1 else ""
+
+def safe_name(name):
+    name=canonical_name(name.strip())
+    name=re.sub(r'[:]', ' - ',name)
+    name=re.sub(r'[<>"/\\|?*\x00-\x1f]','',name)
+    name=re.sub(r'\s+',' ',name).strip(' .')
+    if not name or excluded(name) or len(name.encode())>220:
+        raise ValueError("Unsafe target name")
+    return name
+
+def target_name(cue, exact, game):
+    if exact:
+        return safe_name(exact),"Redump SHA-1"
+    # Preserve region/revision/disc qualifiers from original name; RA hashes
+    # identify a game but not necessarily a particular pressing.
+    stem=cue.stem
+    if re.fullmatch(r"(?:disc|disk|cd|track|game|image)[ _-]*\d*",stem,re.I):
+        stem=cue.parent.name + " ("+stem+")"
+    return safe_name(stem),"Existing release name (unverified)"
+
+def cue_layout(cue,blocks,title):
+    lines,_=parse(cue)
+    if len({b["width"] for b in blocks})!=1:
+        raise ValueError("Mixed sector widths")
+    output=[]; offset=0; n=-1
+    for line in lines:
+        k=line.strip().split(maxsplit=1)[0].upper() if line.strip() else ""
+        if k=="FILE":
+            if n>=0: offset+=blocks[n]["frames"]
+            n+=1
+            if n==0: output.append(f'FILE "{title}.bin" BINARY')
+            elif blocks[n]["tracks"][0]["indexes"][0][1]!=0:
+                raise ValueError("Continuation FILE has unindexed leading sectors")
+        elif k=="INDEX":
+            m=INDEX.fullmatch(line)
+            frame=(int(m[2])*60+int(m[3]))*75+int(m[4])+offset
+            minute,rest=divmod(frame,4500); second,sector=divmod(rest,75)
+            output.append(f"{m[1]}{minute:02}:{second:02}:{sector:02}")
+        elif k in {"CDTEXTFILE","POSTGAP"} or (k=="PREGAP" and len(blocks)>1):
+            raise ValueError("Explicit gaps or external metadata require review")
+        elif k not in {"","REM","TITLE","PERFORMER","SONGWRITER","CATALOG","TRACK","FLAGS","ISRC","PREGAP"}:
+            raise ValueError("Unsupported CUE directive: "+k)
+        else: output.append(line)
+    return "\n".join(output)+"\n"
+
+def scan(root,hasher,lookup,index):
+    paths=list(discover(root))
+    entries=[]; references=Counter(); claimed=set()
+    for cue in (p for p in paths if p.suffix.lower()==".cue"):
+        row=dict.fromkeys(FIELDS,"")
+        row.update(title=cue.stem,folder=cue.parent.relative_to(root).as_posix(),filename=cue.name,status="REVIEW",ra_status="NOT_CHECKED")
+        blocks=[]; text=""
+        try:
+            _,blocks=parse(cue)
+            for b in blocks:
+                references[b["path"]]+=1
+                claimed.add(b["path"])
+            serial,region,internal=header(blocks)
+            row.update(serial=serial,header_region=region,tracks=sum(len(b["tracks"]) for b in blocks),files=len(blocks),size_bytes=sum(b["path"].stat().st_size for b in blocks))
+            h=ra_hash(cue,hasher)
+            games=lookup.get(h,{})
+            game=next(iter(games.values())) if len(games)==1 else None
+            row.update(ra_hash=h,ra_status="AMBIGUOUS" if len(games)>1 else "UNMATCHED")
+            if game:
+                row.update(ra_game_id=game["ID"],ra_title=game["Title"],ra_status="SUPPORTED" if int(game.get("NumAchievements") or 0)>0 else "NO_SET")
+            exact=exact_dat(blocks,index)
+            title,source=target_name(cue,exact,game)
+            row.update(title=title,target=title,naming_source=source)
+            text=cue_layout(cue,blocks,title)
+            destination=root/title
+            same=cue.parent==destination and cue.name==title+".cue" and len(blocks)==1 and blocks[0]["path"].name==title+".bin"
+            row["status"]="VALID" if same else "TIDY_CANDIDATE"
+        except (OSError,ValueError,UnicodeError,subprocess.SubprocessError) as exc:
+            row["reason"]=str(exc)
+        entries.append((cue,blocks,text,row))
+    targets=Counter(row["target"].casefold() for _,_,_,row in entries if row["target"])
+    for cue,blocks,text,row in entries:
+        if row["status"]=="TIDY_CANDIDATE":
+            dst=root/row["target"]
+            if any(references[b["path"]]>1 for b in blocks):
+                row.update(status="REVIEW",reason="BIN referenced by multiple CUEs")
+            elif targets[row["target"].casefold()]>1:
+                row.update(status="REVIEW",reason="Duplicate proposed destination")
+            elif dst.exists() and (dst!=cue.parent or set(dst.iterdir())!={cue,*(b["path"] for b in blocks)}):
+                row.update(status="REVIEW",reason="Destination exists or contains extra files")
+            elif dst.is_symlink():
+                row.update(status="REVIEW",reason="Symlink destination")
+        row["collection_status"]=row["ra_status"]
+    for p in paths:
+        if p.suffix.lower()==".bin" and p not in claimed:
+            row=dict.fromkeys(FIELDS,"")
+            row.update(title=p.stem,folder=p.parent.relative_to(root).as_posix(),filename=p.name,status="REVIEW",reason="Orphan BIN; no parsed CUE references it")
+            entries.append((p,[],"",row))
+    return entries
+
+def apply(root,cue,blocks,text,row,hasher,journal):
+    title=row["target"]; dst=root/title
+    token=uuid.uuid4().hex
+    stage=root/(".saturn-stage-"+token)
+    backup=root/"z-originals"/token
+    original=[cue,*(b["path"] for b in blocks)]
+    snapshots={p:(p.stat().st_size,p.stat().st_mtime_ns,digest(p)) for p in original}
+    if shutil.disk_usage(root).free < int(row["size_bytes"])+1024**3:
+        print("[SKIP] NAS space:",cue)
+        return False
+    record(journal,dict(state="planned",source=[str(p.relative_to(root)) for p in original],target=title,stage=stage.name,backup=str(backup.relative_to(root))))
+    stage.mkdir()
+    try:
+        write_verified(blocks,stage/(title+".bin"))
+        new=stage/(title+".cue")
+        with new.open("x",encoding="utf-8") as f:
+            f.write(text); f.flush(); os.fsync(f.fileno())
+        _,out=parse(new)
+        expected=[]; offset=0
+        for b in blocks:
+            for t in b["tracks"]:
+                expected.append((t["mode"],[(i,v+offset) for i,v in t["indexes"]]))
+            offset+=b["frames"]
+        actual=[(t["mode"],t["indexes"]) for b in out for t in b["tracks"]]
+        if actual!=expected or ra_hash(new,hasher)!=row["ra_hash"]:
+            raise ValueError("Track layout or RA hash mismatch")
+        for p,(size,mtime,h) in snapshots.items():
+            if (p.stat().st_size,p.stat().st_mtime_ns,digest(p))!=(size,mtime,h):
+                raise ValueError("Original changed")
+    except BaseException:
+        shutil.rmtree(stage)
+        raise
+    record(journal,dict(state="verified",stage=stage.name,backup=str(backup.relative_to(root)),target=title))
+    backup.mkdir(parents=True)
+    if dst==cue.parent:
+        if set(dst.iterdir())!=set(original):
+            raise ValueError("Source folder changed; inspect staging")
+        move_new(dst,backup/dst.name)
+        record(journal,dict(state="original_retained",target=title,backup=str(backup.relative_to(root))))
+        move_new(stage,dst)
+    else:
+        move_new(stage,dst)
+        record(journal,dict(state="published",target=title,backup=str(backup.relative_to(root))))
+        for p in original:
+            move_new(p,backup/p.name)
+    record(journal,dict(state="done",target=title,backup=str(backup.relative_to(root))))
+    print("[DONE]",title,"| original files retained in",backup.relative_to(root))
+    # Remove only empty source folders, never unrelated files.
+    parent=cue.parent
+    while parent!=root and parent!=dst:
+        try: parent.rmdir()
+        except OSError: break
+        parent=parent.parent
+    return True
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("mode",choices=("audit","preview","apply"))
+    p.add_argument("--root",required=True,type=Path)
+    p.add_argument("--hasher",type=Path,default=Path("/opt/retrodb-tools/RAHasher"))
+    p.add_argument("--ra-catalogue",type=Path)
+    p.add_argument("--redump-dat",type=Path)
+    p.add_argument("--output",type=Path)
+    p.add_argument("--journal",type=Path)
+    p.add_argument("--confirm")
+    a=p.parse_args()
+    if not a.root.is_dir() or a.root.is_symlink():
+        p.error("Saturn root unavailable")
+    if a.mode=="apply" and (a.confirm!="RENAME SATURN" or not a.journal):
+        p.error("Explicit confirmation and journal required")
+    if a.mode=="apply" and any(a.root.glob(".saturn-stage-*")):
+        p.error("Interrupted stage exists; inspect journal before retrying")
+    if (a.root/"z-originals").is_symlink():
+        p.error("Unsafe backup directory")
+    entries=scan(a.root,a.hasher,load_ra(a.ra_catalogue),dat_index(a.redump_dat))
+    for cue,blocks,text,row in entries:
+        if row["status"]!="VALID":
+            print(row["status"],cue.relative_to(a.root),"->",row["target"],row["reason"])
+    print("[SATURN]",len(entries),"records |",dict(Counter(r["status"] for _,_,_,r in entries)))
+    print("[RA]",dict(Counter(r["ra_status"] for _,_,_,r in entries)))
+    if a.output:
+        with a.output.open("w",newline="",encoding="utf-8") as f:
+            w=csv.DictWriter(f,FIELDS);w.writeheader();w.writerows(r for _,_,_,r in entries)
+    if a.mode=="apply":
+        with a.journal.open("x"): pass
+        for cue,blocks,text,row in entries:
+            if row["status"]=="TIDY_CANDIDATE":
+                apply(a.root,cue,blocks,text,row,a.hasher,a.journal)
+
+if __name__=="__main__":
+    main()
