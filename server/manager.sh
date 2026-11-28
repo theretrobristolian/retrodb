@@ -1639,7 +1639,7 @@ menu() {
     echo
     echo '  1) Audit games       - Check RA support and export reports'
     echo '  2) Patch PS1 / PS2   - Patch one game; deploy PS1 with OLD_ backup'
-    echo '  3) Rename games      - PS1 / PS2 / PS3 / Sega 32X / Wii / Mega CD / Dreamcast / GameCube / Xbox'
+    echo '  3) Rename games      - PS1 / PS2 / PS3 / Sega 32X / Wii / Mega CD / Dreamcast / GameCube / Xbox / Saturn'
     echo
     echo '  4) More options           - Exports, downloads and diagnostics'
     echo '  5) Permissions            - Manage website server-control access'
@@ -1665,7 +1665,7 @@ menu() {
         echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
         echo '  9) Microsoft Xbox - Import archives to XISO (preview first)'
         echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
-        echo ' 11) Sega Saturn - Flatten folders and merge BIN/CUE (retain originals)'
+        echo ' 11) Sega Saturn - Verified naming and BIN/CUE organisation (preview first)'
         read -rp 'Platform: ' platform_choice
         case "$platform_choice" in
           1) run ps1_rename_all ;;
