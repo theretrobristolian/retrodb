@@ -13,10 +13,13 @@ import tempfile
 WORKSPACE = Path('/var/lib/retrodb/work/xbox')
 RESERVE = 1024 ** 3
 
+class SpaceError(ValueError):
+    pass
+
 def require_space(path, needed):
     free = shutil.disk_usage(path).free
     if free < needed + RESERVE:
-        raise ValueError(f'Insufficient workspace space: {free / 1024**3:.2f} GiB free; {(needed + RESERVE) / 1024**3:.2f} GiB required including reserve')
+        raise SpaceError(f'Insufficient space on {path}: {free / 1024**3:.2f} GiB free; {(needed + RESERVE) / 1024**3:.2f} GiB required including reserve')
 
 def archive_size(seven, source):
     result = subprocess.run([seven, 'l', '-slt', '--', str(source.resolve())], capture_output=True, text=True, errors='replace')
@@ -82,8 +85,18 @@ def process(root, source, seven, xiso):
     if WORKSPACE.is_symlink() or not WORKSPACE.is_dir():
         raise ValueError("Invalid Xbox workspace")
     size = archive_size(seven, source)
-    if size is not None:
-        require_space(WORKSPACE, 2 * size + 64 * 1024**2)
+    if size is None:
+        test = subprocess.run([seven, 't', '--', str(source.resolve())])
+        if test.returncode == 2 and source.stat() == before:
+            move_new(source, archive_dir(root, 'z-error') / source.name)
+            print('[ERROR] Archive test failed:', source.name)
+            return False
+        raise ValueError('Cannot determine uncompressed archive size; extraction not attempted')
+    overhead = max(64 * 1024**2, size // 20)
+    print(f'[CHECK] Extracted size: {size / 1024**3:.2f} GiB | Local free: {shutil.disk_usage(WORKSPACE).free / 1024**3:.2f} GiB | NAS free: {shutil.disk_usage(root).free / 1024**3:.2f} GiB', flush=True)
+    require_space(WORKSPACE, 2 * (size + overhead))
+    require_space(root, size + overhead)
+    print('[OK] Disk space preflight passed', flush=True)
     print("[RUN] Extracting", source.name, flush=True)
     with tempfile.TemporaryDirectory(prefix="retrodb-xbox-", dir=WORKSPACE) as work:
         work = Path(work)
@@ -97,7 +110,7 @@ def process(root, source, seven, xiso):
             if test.returncode == 2 and source.stat() == before:
                 move_new(source, archive_dir(root, "z-error") / source.name)
                 print("ERROR ARCHIVE", source.name)
-                return
+                return False
             raise
         manifest(extracted)
         game = game_root(extracted)
@@ -128,6 +141,7 @@ def process(root, source, seven, xiso):
         print("[OK] Round-trip verification passed", flush=True)
         if (source.stat().st_size, source.stat().st_mtime_ns) != (before.st_size, before.st_mtime_ns):
             raise ValueError("Source changed during import")
+        require_space(root, image.stat().st_size)
         print("[RUN] Publishing verified XISO to RetroNAS", flush=True)
         with tempfile.NamedTemporaryFile(dir=root, prefix=".xbox-", suffix=".partial", delete=False) as out:
             staged = Path(out.name)
@@ -148,13 +162,14 @@ def process(root, source, seven, xiso):
         finally:
             staged.unlink(missing_ok=True)
         print("DONE", target.name, "source retained:", done.name)
+        return True
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("operation", choices=("preview", "apply"))
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--confirm")
-    p.add_argument("--limit", type=int, default=1)
+    p.add_argument("--limit", type=int, default=None, help="Optional maximum number of archives")
     a = p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Xbox root unavailable")
@@ -163,7 +178,7 @@ def main():
         print("PROPOSED", source.name, "->", title_name(source))
     if a.operation == "preview":
         return
-    if a.confirm != "IMPORT XBOX" or a.limit < 1:
+    if a.confirm != "IMPORT XBOX" or (a.limit is not None and a.limit < 1):
         p.error("Explicit confirmation and positive limit required")
     seven = shutil.which("7zz") or shutil.which("7z")
     xiso = shutil.which("extract-xiso")
@@ -171,14 +186,25 @@ def main():
         p.error("Install 7z/7zz and extract-xiso first")
     for name in ("z-done", "z-error"):
         archive_dir(a.root, name)
-    failed = False
-    for source in sources[:a.limit]:
+    selected = sources[:a.limit]
+    done = errors = review = attempted = 0
+    for i, source in enumerate(selected, 1):
+        print(f'\n[{i}/{len(selected)}] {source.name}', flush=True)
+        attempted += 1
         try:
-            process(a.root, source, seven, xiso)
+            if process(a.root, source, seven, xiso):
+                done += 1
+            else:
+                errors += 1
+        except SpaceError as e:
+            review += 1
+            print("[STOP]", source.name, e, flush=True)
+            break
         except (OSError, ValueError, subprocess.CalledProcessError) as e:
-            failed = True
+            review += 1
             print("REVIEW", source.name, e)
-    if failed:
+    print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Not attempted: {len(selected)-attempted}')
+    if errors or review:
         raise SystemExit(1)
 
 if __name__ == "__main__":
