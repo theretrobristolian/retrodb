@@ -23,7 +23,9 @@ def archive_size(seven, source):
     if result.returncode not in (0, 1):
         return None
     # Technical listing has one Size field per member, not Physical Size.
-    sizes = re.findall(r'^Size = (\d+)\s*
+    sizes = re.findall(r'^Size = (\d+)\s*$', result.stdout, re.M)
+    return sum(map(int, sizes)) if sizes else None
+
 ARCHIVES = {".zip", ".7z"}
 EXEMPT = {"z-done", "z-error", "god"}
 
