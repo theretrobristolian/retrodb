@@ -231,13 +231,20 @@ def cue_layout(cue,blocks,title):
     return "\n".join(output)+"\n"
 
 ALIASES = {
-    "exhumed":"powerslave", "denn ousenki": "virtualoncybertroopers",
-    "denn ousenkivirtualoncybertroopers":"virtualoncybertroopers",
-    "dennousenkivirtualoncybertroopers":"virtualoncybertroopers",
-    "blazingheroes":"mystariatherealmsoflore", "blammachinehead":"machinehead",
-    "firestormthunderhawk2":"thunderstrike2",
-    "athletekings":"decathlete",
+    "exhumed": "powerslave",
+    "dennousenkivirtualoncybertroopers": "virtualoncybertroopers",
+    "blazingheroes": "mystariatherealmsoflore",
+    "blammachinehead": "machinehead",
+    "firestormthunderhawk2": "thunderstrike2",
+    "athletekings": "decathlete",
+    "aloneinthedarkjackisback": "aloneinthedarkoneeyedjacksrevenge",
+    "titanwars": "solareclipse",
+    "vampirehunterdarkstalkersrevenge": "nightwarriorsdarkstalkersrevenge",
+    "hardcore4x4": "tnnmotorsportshardcore4x4",
+    "internationalvictorygoal": "worldwidesoccersegainternationalvictorygoaledition",
+    "rockmanx3": "megamanx3",
 }
+
 def identity(title):
     # Remove only recognised release metadata; never erase disc/edition identity.
     title = re.sub(r"\s*\((?:USA|Europe|Japan|UK|Brazil|Australia|Asia|World|Korea|France|Germany|Spain|Italy|Canada|En|Fr|De|Es|It|Ja|Sv)(?:,\s*(?:USA|Europe|Japan|UK|Brazil|Australia|Asia|World|Korea|France|Germany|Spain|Italy|Canada|En|Fr|De|Es|It|Ja|Sv))*\)", "", title, flags=re.I)
@@ -272,7 +279,7 @@ def reconcile(entries, lookup):
     for _,_,_,row in entries:
         state = row["ra_status"]
         title = row["title"]
-        row["release_type"] = ("Homebrew" if row.get("naming_source")=="Homebrew ISO/CUE" else
+        row["release_type"] = ("Multimedia" if re.search(r"^Playboy - Karaoke Collection Volume [12]\\b",title,re.I) else "Homebrew" if row.get("naming_source")=="Homebrew ISO/CUE" else
             "Demo" if re.search(r"^Sega Flash\b|\(Demo\)|^Sega Screams\b",title,re.I) else
             "Utility" if re.search(r"^Custom Web Browser\b",title,re.I) else
             "Prototype" if re.search(r"\(Proto(?:type)?[^)]*\)",title,re.I) else
@@ -289,7 +296,7 @@ def reconcile(entries, lookup):
             row.update(ra_game_url="https://retroachievements.org/game/"+str(row["ra_game_id"]),
                        recommended_action="Keep verified release; no acquisition needed")
             continue
-        if row["release_type"] in ("Demo","Utility","Prototype"):
+        if row["release_type"] in ("Demo","Utility","Prototype","Multimedia"):
             row.update(collection_status="EXEMPT",recommended_action="Keep non-retail release; no automatic acquisition")
             continue
         if state != "UNMATCHED":
