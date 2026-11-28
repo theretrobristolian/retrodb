@@ -88,7 +88,8 @@ from xbox_import import move_new
 
 FIELDS = ("title","folder","filename","tracks","files","size_bytes","serial","status",
           "ra_hash","ra_game_id","ra_title","ra_status","reason","collection_status",
-          "candidate_ra_id","local_alternative","target","naming_source","header_region")
+          "candidate_ra_id","local_alternative","target","naming_source","header_region",
+          "candidate_ra_title","ra_game_url","recommended_action","registered_hashes")
 def excluded(name):
     return name.startswith((".", "OLD_", "NEW_")) or name.casefold() in {"z-done","z-error","z-originals","zother"}
 
@@ -229,6 +230,88 @@ def cue_layout(cue,blocks,title):
         else: output.append(line)
     return "\n".join(output)+"\n"
 
+def identity(title):
+    # Remove only recognised release metadata; never erase disc/edition identity.
+    title = re.sub(r"\s*\((?:USA|Europe|Japan|UK|Brazil|Australia|Asia|World|Korea|France|Germany|Spain|Italy|Canada|En|Fr|De|Es|It|Ja|Sv)(?:,\s*(?:USA|Europe|Japan|UK|Brazil|Australia|Asia|World|Korea|France|Germany|Spain|Italy|Canada|En|Fr|De|Es|It|Ja|Sv))*\)", "", title, flags=re.I)
+    title = re.sub(r"\s*\((?:\d+[A-Z](?:,\s*\d+[A-Z])*|R\d*|RE|Rev\s+[^)]+)\)", "", title, flags=re.I)
+    title = re.sub(r"\s*\((?:English|Translation|English Translation)\)", "", title, flags=re.I)
+    title = re.sub(r"^(.+?), (The|A|An)(?=\s*\(|$)", r"\2 \1", title, flags=re.I)
+    disc = re.search(r"\b(?:Disc|Disk|CD)\s+([0-9]+|I{1,3}|IV|V)\b", title, re.I)
+    variant = disc[1].upper() if disc else ""
+    variant = {"I":"1","II":"2","III":"3","IV":"4","V":"5"}.get(variant,variant)
+    if disc:
+        title = title[:disc.start()] + title[disc.end():]
+    return re.sub(r"[^a-z0-9]", "", title.casefold()), variant
+
+
+def reconcile(entries, lookup):
+    games = {}
+    by_title = defaultdict(set)
+    local = defaultdict(set)
+    valid = [r for _,_,_,r in entries if r["status"] in ("VALID","TIDY_CANDIDATE")]
+    for group in lookup.values():
+        for ident, game in group.items():
+            games[ident] = game
+    for ident, game in games.items():
+        for alias in str(game.get("Title","")).split("|"):
+            k, _ = identity(alias)
+            if k:
+                by_title[k].add(ident)
+    for row in valid:
+        if row["ra_status"] in ("SUPPORTED","NO_SET"):
+            local[identity(row["title"])[0]].add(str(row["ra_game_id"]))
+    for _,_,_,row in entries:
+        state = row["ra_status"]
+        row["collection_status"] = state
+        if row["status"] == "REVIEW":
+            row.update(collection_status="REVIEW", recommended_action="Review image or CUE")
+            continue
+        if row.get("naming_source") == "Homebrew ISO/CUE":
+            row.update(collection_status="EXEMPT", recommended_action="Keep homebrew ISO/CUE")
+            continue
+        if state in ("SUPPORTED","NO_SET"):
+            row.update(ra_game_url="https://retroachievements.org/game/"+str(row["ra_game_id"]),
+                       recommended_action="Keep verified release; no acquisition needed")
+            continue
+        if state != "UNMATCHED":
+            row.update(collection_status="REVIEW",recommended_action="Investigate hash or identity")
+            continue
+        k, variant = identity(row["title"])
+        ids = by_title.get(k,set()) | local.get(k,set())
+        # Different regional names may only be joined through a unique RA
+        # catalogue alias or an exact matching local title with a verified ID.
+        if len(ids)!=1:
+            row.update(collection_status="REVIEW",recommended_action="Check alternate titles or RA catalogue manually",
+                       reason="No unique RA title identity; no automatic replacement recommendation")
+            continue
+        ident = next(iter(ids))
+        game = games[ident]
+        supported = int(game.get("NumAchievements") or 0)>0
+        row.update(candidate_ra_id=ident,candidate_ra_title=game["Title"],
+                   ra_game_url="https://retroachievements.org/game/"+ident,
+                   registered_hashes="; ".join(str(h) for h in game.get("Hashes",[]) if isinstance(h,str)))
+        # Match individual disc numbers; an unnumbered copy cannot cover a
+        # numbered disc, or vice versa. Do not conflate distinct editions.
+        alternatives = [v for v in valid if v["ra_status"] in ("SUPPORTED","NO_SET")
+                        and str(v["ra_game_id"])==ident
+                        and identity(v["title"])[1]==variant
+                        and (identity(v["title"])[0]==k or ident in by_title.get(identity(v["title"])[0],set()))]
+        if alternatives:
+            alt=sorted(alternatives,key=lambda v:(v["ra_status"]!="SUPPORTED",v["folder"]))[0]
+            row.update(collection_status="SOFT_PASS" if alt["ra_status"]=="SUPPORTED" else "SOFT_PASS_NO_SET",
+                       local_alternative=alt["folder"]+"/"+alt["filename"],
+                       recommended_action="Keep or archive unmatched release; verified local alternative exists",
+                       reason="Unique title identity and matching disc number; local alternative has registered hash; this image remains unmatched")
+        elif supported:
+            row.update(collection_status="ALTERNATIVE_REQUIRED",
+                       recommended_action="Check RA supported game files for region/revision and acquire a verified compatible image",
+                       reason="Unique RA title candidate with achievements; no verified equivalent disc found locally")
+        else:
+            row.update(collection_status="TITLE_NO_SET",recommended_action="No achievement set; no replacement needed for RA",
+                       reason="Unique title candidate, but no achievement set")
+    return entries
+
+
 def scan(root,hasher,lookup,index):
     paths=list(discover(root))
     entries=[]; references=Counter(); claimed=set()
@@ -283,7 +366,7 @@ def scan(root,hasher,lookup,index):
             row=dict.fromkeys(FIELDS,"")
             row.update(title=p.stem,folder=p.parent.relative_to(root).as_posix(),filename=p.name,status="REVIEW",reason="Orphan BIN; no parsed CUE references it")
             entries.append((p,[],"",row))
-    return entries
+    return reconcile(entries,lookup)
 
 def apply(root,cue,blocks,text,row,hasher,journal):
     title=row["target"]; dst=root/title
@@ -366,6 +449,7 @@ def main():
             print(row["status"],cue.relative_to(a.root),"->",row["target"],row["reason"])
     print("[SATURN]",len(entries),"records |",dict(Counter(r["status"] for _,_,_,r in entries)))
     print("[RA]",dict(Counter(r["ra_status"] for _,_,_,r in entries)))
+    print("[COLLECTION]",dict(Counter(r["collection_status"] for _,_,_,r in entries)))
     if a.output:
         with a.output.open("w",newline="",encoding="utf-8") as f:
             w=csv.DictWriter(f,FIELDS);w.writeheader();w.writerows(r for _,_,_,r in entries)
