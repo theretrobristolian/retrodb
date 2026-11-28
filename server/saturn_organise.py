@@ -431,13 +431,32 @@ def write_actions(path,rows):
         w.writerows(sorted(grouped.values(),key=lambda r:(r["collection_status"],r["title"].casefold())))
 
 
-def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None):
+def cached_ra_hash(cue, blocks, hasher, cache):
+    if cache is None:
+        return ra_hash(cue,hasher)
+    def signature(path):
+        st=path.stat()
+        return [str(path),st.st_size,st.st_mtime_ns,st.st_ctime_ns,st.st_ino]
+    key=json.dumps([signature(hasher),signature(cue),hashlib.sha256(cue.read_bytes()).hexdigest(),
+                    [signature(b["path"]) for b in blocks]],separators=(",",":"))
+    hit=cache.execute("SELECT hash FROM ra_hashes WHERE key=?",(key,)).fetchone()
+    if hit:
+        return hit[0]
+    h=ra_hash(cue,hasher)
+    cache.execute("INSERT OR REPLACE INTO ra_hashes VALUES (?,?)",(key,h))
+    cache.commit()
+    return h
+
+
+def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None,approved=None):
     paths=list(discover(root))
     entries=[]; references=Counter(); claimed=set()
     cues=[p for p in paths if p.suffix.lower()==".cue"]
-    print(f"[SCAN] {len(cues)} Saturn CUE files; full Redump track verification: {'enabled' if index else 'disabled'}",flush=True)
+    print(f"[SCAN] {len(cues)} Saturn CUE files; "+(f"checking {len(approved)} approved candidates only" if approved is not None else f"Redump track verification: {'cache-first' if cache is not None else 'enabled' if index else 'disabled'}"),flush=True)
     for number,cue in enumerate(cues,1):
-        print(f"[{number}/{len(cues)}] {cue.relative_to(root)}",flush=True)
+        selected=approved is None or cue.relative_to(root).as_posix() in approved
+        if selected:
+            print(f"[{number}/{len(cues)}] {cue.relative_to(root)}",flush=True)
         row=dict.fromkeys(FIELDS,"")
         row.update(title=cue.stem,folder=cue.parent.relative_to(root).as_posix(),filename=cue.name,status="REVIEW",ra_status="NOT_CHECKED",redump_status="NOT_CHECKED",integrity_note="Structural verification pending")
         blocks=[]; text=""
@@ -446,6 +465,8 @@ def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None):
             for b in blocks:
                 references[b["path"]]+=1
                 claimed.add(b["path"])
+            if not selected:
+                continue
             if is_test_suite(cue, blocks):
                 row.update(title="240p Test Suite", target="240p Test Suite", naming_source="Homebrew ISO/CUE", tracks=1, files=1, size_bytes=blocks[0]["path"].stat().st_size, ra_status="NOT_CHECKED")
                 row.update(redump_status="EXEMPT",integrity_note="Homebrew ISO/CUE; no retail Redump comparison")
@@ -455,7 +476,7 @@ def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None):
                 continue
             serial,region,internal=header(blocks)
             row.update(serial=serial,header_region=region,tracks=sum(len(b["tracks"]) for b in blocks),files=len(blocks),size_bytes=sum(b["path"].stat().st_size for b in blocks))
-            h=ra_hash(cue,hasher)
+            h=cached_ra_hash(cue,blocks,hasher,cache)
             games=lookup.get(h,{})
             game=next(iter(games.values())) if len(games)==1 else None
             row.update(ra_hash=h,ra_status="AMBIGUOUS" if len(games)>1 else "UNMATCHED")
@@ -473,7 +494,8 @@ def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None):
             row["status"]="VALID" if same else "TIDY_CANDIDATE"
         except (OSError,ValueError,UnicodeError,subprocess.SubprocessError) as exc:
             row["reason"]=str(exc)
-        entries.append((cue,blocks,text,row))
+        if selected:
+            entries.append((cue,blocks,text,row))
     targets=Counter(row["target"].casefold() for _,_,_,row in entries if row["target"])
     for cue,blocks,text,row in entries:
         if row["status"]=="TIDY_CANDIDATE":
@@ -487,7 +509,7 @@ def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None):
             elif dst.is_symlink():
                 row.update(status="REVIEW",reason="Symlink destination")
         row["collection_status"]=row["ra_status"]
-    for p in paths:
+    for p in (paths if approved is None else []):
         if p.suffix.lower() in (".bin",".iso") and p not in claimed:
             row=dict.fromkeys(FIELDS,"")
             row.update(title=p.stem,folder=p.parent.relative_to(root).as_posix(),filename=p.name,status="REVIEW",reason="Orphan BIN; no parsed CUE references it")
@@ -621,6 +643,7 @@ def main():
     p.add_argument("--actions",type=Path)
     p.add_argument("--hashes-dir",type=Path,default=Path("/var/cache/retrodb/providers/retroachievements/games"))
     p.add_argument("--journal",type=Path)
+    p.add_argument("--plan",type=Path,help="Write preview plan or consume approved plan in apply mode")
     p.add_argument("--confirm")
     a=p.parse_args()
     if a.enrich_only:
@@ -641,8 +664,8 @@ def main():
         return
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Saturn root unavailable")
-    if a.mode=="apply" and (a.confirm!="RENAME SATURN" or not a.journal):
-        p.error("Explicit confirmation and journal required")
+    if a.mode=="apply" and (a.confirm!="RENAME SATURN" or not a.journal or not a.plan):
+        p.error("Explicit confirmation, journal and approved preview plan required")
     if a.mode=="apply" and any(a.root.glob(".saturn-stage-*")):
         p.error("Interrupted stage exists; inspect journal before retrying")
     if (a.root/"z-originals").is_symlink():
@@ -650,19 +673,33 @@ def main():
     index=dat_index(a.redump_dat)
     if a.redump_dat and not index:
         p.error("Redump DAT contains no usable ordered BIN track hashes")
+    approved=None
+    if a.mode=="apply":
+        approved=json.loads(a.plan.read_text())
+        if not isinstance(approved,dict):
+            p.error("Invalid preview plan")
     cache=None
     if index and a.mode in ("audit","preview"):
         a.checksum_cache.parent.mkdir(parents=True,exist_ok=True)
         cache=sqlite3.connect(a.checksum_cache,timeout=30)
         cache.execute("CREATE TABLE IF NOT EXISTS tracks (key TEXT PRIMARY KEY, parts TEXT NOT NULL)")
+        cache.execute("CREATE TABLE IF NOT EXISTS ra_hashes (key TEXT PRIMARY KEY, hash TEXT NOT NULL)")
         if a.force_checksums:
             cache.execute("DELETE FROM tracks")
+            cache.execute("DELETE FROM ra_hashes")
             cache.commit()
     try:
-        entries=scan(a.root,a.hasher,load_ra(a.ra_catalogue),index,rename_from_dat=a.mode!="audit",cache=cache)
+        entries=scan(a.root,a.hasher,load_ra(a.ra_catalogue),index,rename_from_dat=a.mode!="audit",cache=cache,approved=approved)
     finally:
         if cache is not None:
             cache.close()
+    if (a.mode=="preview" and a.plan) or approved is not None:
+        actual={cue.relative_to(a.root).as_posix(): {"target":row["target"],"ra_hash":row["ra_hash"],"redump_release":row["redump_release"],"cue_sha256":hashlib.sha256(cue.read_bytes()).hexdigest(),"files":[[b["path"].name,b["path"].stat().st_size,b["path"].stat().st_mtime_ns] for b in blocks]} for cue,blocks,text,row in entries if row["status"]=="TIDY_CANDIDATE"}
+        if approved is not None and actual!=approved:
+            p.error("Approved candidates changed or are no longer safe; rerun preview")
+        if a.mode=="preview":
+            a.plan.write_text(json.dumps(actual,indent=2))
+            print(f"[PLAN] {len(actual)} candidates available for confirmation",flush=True)
     for cue,blocks,text,row in entries:
         if row["status"]!="VALID":
             print(row["status"],cue.relative_to(a.root),"->",row["target"],row["reason"])
