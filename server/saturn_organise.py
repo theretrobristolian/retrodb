@@ -12,7 +12,77 @@ import shutil
 import subprocess
 import uuid
 import xml.etree.ElementTree as ET
-from report_megacd_audit import parse, HASH, INDEX
+from report_megacd_audit import HASH, INDEX, FILE
+TRACK = re.compile(r'^\s*TRACK\s+(\d+)\s+(MODE1/2352|MODE2/2352|AUDIO|MODE1/2048)\s*$', re.I)
+
+def parse(cue):
+    if cue.is_symlink():
+        raise ValueError("Symlink CUE")
+    lines = cue.read_bytes().decode("utf-8-sig").splitlines()
+    blocks = []
+    current = None
+    track = None
+    last_track = 0
+    for line in lines:
+        keyword = line.strip().split(maxsplit=1)[0].upper() if line.strip() else ""
+        if keyword == "FILE":
+            m = FILE.fullmatch(line)
+            if not m:
+                raise ValueError("Unsupported FILE type")
+            name = m[1] or m[2]
+            if not name or any(c in name for c in '/\\:') or Path(name).suffix.lower() not in {".bin", ".iso"}:
+                raise ValueError("Unsafe or non-BIN reference")
+            path = cue.parent / name
+            if path.is_symlink() or not path.is_file() or name not in {p.name for p in cue.parent.iterdir()}:
+                raise ValueError("Missing or unsafe BIN: " + name)
+            if any(b["path"] == path for b in blocks):
+                raise ValueError("Repeated FILE reference")
+            current = {"path": path, "lines": [], "tracks": []}
+            blocks.append(current)
+            track = None
+        elif keyword == "TRACK":
+            m = TRACK.fullmatch(line)
+            if not current or not m or int(m[1]) != last_track + 1:
+                raise ValueError("Invalid or unsupported TRACK")
+            last_track += 1
+            track = {"mode": m[2].upper(), "indexes": []}
+            current["tracks"].append(track)
+            current["lines"].append(line)
+        elif keyword == "INDEX":
+            m = INDEX.fullmatch(line)
+            if not track or not m or int(m[3]) >= 60 or int(m[4]) >= 75:
+                raise ValueError("Invalid INDEX")
+            index_no = int(line.split()[1])
+            frame = (int(m[2])*60 + int(m[3]))*75 + int(m[4])
+            track["indexes"].append((index_no, frame))
+            current["lines"].append(line)
+        elif current:
+            current["lines"].append(line)
+    if not blocks:
+        raise ValueError("No FILE references")
+    for b in blocks:
+        if not b["tracks"]:
+            raise ValueError("FILE has no tracks")
+        widths = {2048 if t["mode"] == "MODE1/2048" else 2352 for t in b["tracks"]}
+        if len(widths) != 1:
+            raise ValueError("Mixed sector widths in one BIN")
+        b["width"] = widths.pop()
+        if b["path"].suffix.lower() == ".iso" and any(t["mode"] != "MODE1/2048" for t in b["tracks"]):
+            raise ValueError("ISO requires MODE1/2048 tracks")
+        size = b["path"].stat().st_size
+        if not size or size % b["width"]:
+            raise ValueError("BIN not aligned to sector size")
+        b["frames"] = size // b["width"]
+        previous = -1
+        for t in b["tracks"]:
+            if not any(i == 1 for i, _ in t["indexes"]):
+                raise ValueError("TRACK missing INDEX 01")
+            for _, frame in t["indexes"]:
+                if frame < previous or frame >= b["frames"]:
+                    raise ValueError("INDEX outside BIN or out of order")
+                previous = frame
+    return lines, blocks
+
 from megacd_rename import write_verified, digest, record, canonical_name
 from xbox_import import move_new
 
@@ -27,7 +97,7 @@ def discover(root):
         dirs[:] = sorted(d for d in dirs if not excluded(d) and not (Path(folder)/d).is_symlink())
         for name in sorted(files):
             p = Path(folder)/name
-            if not excluded(name) and not p.is_symlink() and p.suffix.lower() in (".cue",".bin"):
+            if not excluded(name) and not p.is_symlink() and p.suffix.lower() in (".cue",".bin",".iso"):
                 yield p
 
 def ra_hash(cue, hasher):
@@ -51,7 +121,7 @@ def load_ra(path):
 def header(blocks):
     b = blocks[0]
     t = b["tracks"][0]
-    if t["mode"] == "AUDIO":
+    if t["mode"] not in ("MODE1/2352", "MODE1/2048"):
         raise ValueError("First track is audio")
     start = next(f for i,f in t["indexes"] if i==1)
     with b["path"].open("rb") as f:
@@ -197,7 +267,7 @@ def scan(root,hasher,lookup,index):
                 row.update(status="REVIEW",reason="Symlink destination")
         row["collection_status"]=row["ra_status"]
     for p in paths:
-        if p.suffix.lower()==".bin" and p not in claimed:
+        if p.suffix.lower() in (".bin",".iso") and p not in claimed:
             row=dict.fromkeys(FIELDS,"")
             row.update(title=p.stem,folder=p.parent.relative_to(root).as_posix(),filename=p.name,status="REVIEW",reason="Orphan BIN; no parsed CUE references it")
             entries.append((p,[],"",row))
