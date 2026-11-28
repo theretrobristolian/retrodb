@@ -85,3 +85,152 @@ PROFILES = {
         "guides":["Memory Stick preparation","UMD and digital games","Wireless network compatibility"]
     }
 }
+
+# Original Xbox reference and modification catalogue.
+PROFILES["xbox"] = {
+    "uk": "14 March 2002",
+    "jp": "22 February 2002",
+    "us": "15 November 2001",
+    "predecessor": None,
+    "successor": "xbox-360",
+    "generation": "Sixth",
+    "overview": "Microsoft's first Xbox combined PC-derived hardware, an internal hard disk and Ethernet. RetroDB catalogues original Xbox XISOs by embedded XBE title ID and executable checksum.",
+    "cpu": "Custom Intel Pentium III (Coppermine), 733 MHz, 128 KiB L2 cache",
+    "gpu": "NVIDIA NV2A, 233 MHz; integrated northbridge and programmable graphics",
+    "memory": "64 MiB unified DDR SDRAM, 128-bit bus, theoretical 6.4 GB/s",
+    "media": "DVD-ROM; CD media support varies by drive",
+    "video": "Composite, RGB SCART, S-Video and YPbPr component; PAL/NTSC and HD modes depend on region, software and cable",
+    "audio": "Analogue stereo; Dolby Digital 5.1 via compatible optical audio adapter",
+    "ports": "4 proprietary USB-derived controller ports, 10/100 Ethernet, AV port",
+    "storage": "8 or 10 GB internal PATA HDD, FATX filesystem, ATA security locking on stock firmware",
+    "revisions": "Retail revisions 1.0–1.6b. Early 1.0 boards have a GPU fan; later boards use passive GPU cooling. Video encoder families include Conexant, Focus and Xcalibur. Revision 1.6 changes the LPC and RAM layout; identify the motherboard before choosing parts.",
+    "accessories": "Duke and Controller S, memory units, DVD Playback Kit, Xbox Live Communicator, component HD AV pack, system-link networking.",
+    "sources": [
+        [
+            "Xbox hardware overview",
+            "https://xboxdevwiki.net/Xbox_Hardware_Overview"
+        ],
+        [
+            "Motherboard revisions",
+            "https://xboxdevwiki.net/Hardware_Revisions"
+        ],
+        [
+            "Architecture analysis",
+            "https://www.copetti.org/writings/consoles/xbox/"
+        ]
+    ],
+    "modifications": [
+        {
+            "category": "Preservation",
+            "title": "Clock capacitor and recapping",
+            "difficulty": "Inspection / soldering",
+            "description": "Inspect for leakage and trace corrosion, especially early revisions. On 1.6/1.6b a working clock capacitor is required; replace rather than simply remove it. Inspect CPU capacitors, cooling and power supply condition.",
+            "url": "https://consolemods.org/wiki/Xbox:Clock_Capacitor"
+        },
+        {
+            "category": "Hardware",
+            "title": "128 MiB RAM upgrade",
+            "difficulty": "Advanced microsoldering",
+            "description": "Earlier boards have spare RAM footprints. 1.6/1.6b require a specialist stacked-chip method. A compatible BIOS is required; benefits mainly homebrew and selected patched games, not automatic improvements to every retail title.",
+            "url": "https://consolemods.org/wiki/Xbox:RAM_Upgrade"
+        },
+        {
+            "category": "Hardware",
+            "title": "CPU upgrade (1.0–1.4 GHz)",
+            "difficulty": "Specialist rework",
+            "description": "Replacement CPU and interposer projects can increase clock speed. Requires specialist BGA rework, compatible cooling and firmware/game patches; some games have timing issues.",
+            "url": "https://consolemods.org/wiki/Xbox:Modding_Hardware_List"
+        },
+        {
+            "category": "Hardware",
+            "title": "SATA HDD / SSD upgrade",
+            "difficulty": "Intermediate",
+            "description": "Use a compatible IDE-to-SATA adapter, suitable 80-conductor cable and FATX-aware formatting tools. Capacity and locking requirements depend on firmware. Back up EEPROM and saves first.",
+            "url": "https://fatxplorer.eaton-works.com/"
+        },
+        {
+            "category": "Video",
+            "title": "XboxHD+ / internal HDMI",
+            "difficulty": "Advanced soldering",
+            "description": "Digital video conversion with support for original Xbox video modes. Choose the correct kit for motherboard revision and modchip generation; HDMI does not automatically upscale all games.",
+            "url": "https://github.com/MakeMHz/xbox-hd-plus"
+        },
+        {
+            "category": "Video",
+            "title": "External HDMI / component adapter",
+            "difficulty": "Plug-in",
+            "description": "A reversible option using the original AV output; quality and supported modes vary. Useful when retaining original hardware.",
+            "url": "https://consolemods.org/wiki/Xbox:Frequently_Asked_Questions_(FAQ)"
+        },
+        {
+            "category": "Firmware and modchips",
+            "title": "Project Stellar / Stellar Plus",
+            "difficulty": "Soldering",
+            "description": "MakeMHz LPC-based enhancement platform with StellarOS. The original Stellar has been superseded by Stellar Plus; check compatible HDMI kits and revision-specific installation requirements.",
+            "url": "https://makemhz.com/products/project-stellar-plus"
+        },
+        {
+            "category": "Firmware and modchips",
+            "title": "Xenium / OpenXenium",
+            "difficulty": "Soldering",
+            "description": "LPC modchip family with BIOS banks and recovery options. OpenXenium is an open hardware implementation; 1.6 boards require revision-specific LPC work.",
+            "url": "https://consolemods.org/wiki/Xbox:OpenXenium"
+        },
+        {
+            "category": "Firmware and modchips",
+            "title": "Cerbios",
+            "difficulty": "Firmware configuration",
+            "description": "Community BIOS with large-drive support, disc-image attachment and hardware upgrade support. Check release notes for BIOS version, storage settings and board compatibility.",
+            "url": "https://github.com/Cerbios/Cerbios-Xbox"
+        },
+        {
+            "category": "Firmware and modchips",
+            "title": "TSOP flash",
+            "difficulty": "Intermediate soldering / firmware",
+            "description": "Reflash onboard BIOS on compatible early boards after enabling write access; not available on 1.6/1.6b. Keep a recovery strategy and verify BIOS size.",
+            "url": "https://consolemods.org/wiki/Xbox:Getting_Started"
+        },
+        {
+            "category": "Firmware and modchips",
+            "title": "Rocky5 softmod / ENDGAME",
+            "difficulty": "Software",
+            "description": "Run homebrew and alternative dashboards without installing a modchip. ENDGAME offers a disc-free exploit route on compatible stock dashboards. Hardware upgrade support is not equivalent to a hardmod.",
+            "url": "https://github.com/Rocky5/Xbox-Softmodding-Tool"
+        },
+        {
+            "category": "Dashboards and tools",
+            "title": "XBMC4Gamers",
+            "difficulty": "Software",
+            "description": "Game-oriented dashboard with artwork, library browsing and customisation. Can launch supported installed games and homebrew on a modified console.",
+            "url": "https://github.com/Rocky5/XBMC4Gamers"
+        },
+        {
+            "category": "Dashboards and tools",
+            "title": "FATXplorer",
+            "difficulty": "PC utility",
+            "description": "Manage Xbox FATX disks and prepare compatible replacement storage. Preserve EEPROM backups and original drive data.",
+            "url": "https://fatxplorer.eaton-works.com/"
+        },
+        {
+            "category": "Online and networking",
+            "title": "Insignia",
+            "difficulty": "Network setup",
+            "description": "Community replacement for original Xbox Live. Register the console and follow service-specific DNS and compatibility guidance; supported titles and features vary.",
+            "url": "https://insignia.live/"
+        },
+        {
+            "category": "Online and networking",
+            "title": "XLink Kai",
+            "difficulty": "Network setup",
+            "description": "Tunnels system-link multiplayer over the internet; distinct from Insignia and useful for compatible LAN games.",
+            "url": "https://www.teamxlink.co.uk/"
+        },
+        {
+            "category": "Emulation and library",
+            "title": "xemu / Recalbox",
+            "difficulty": "Software",
+            "description": "Emulate original Xbox games using XISOs and required firmware plus a virtual hard disk. For network-hosted Recalbox SHARE, SMB 3.1.1 resolved HDD locking on the RetroDB test setup; results may vary.",
+            "url": "https://xemu.app/docs/"
+        }
+    ]
+}
