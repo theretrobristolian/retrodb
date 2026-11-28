@@ -1100,6 +1100,11 @@ PYWIIJ
   fi
 }
  
+wii_art() {
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.providers.wii_art --env-file /etc/retrodb/retrodb.env
+}
+
 wii_audit() {
   local root="$MOUNT/roms/nintendo/wii"
   local catalogue="/var/cache/retrodb/providers/retroachievements/wii.json"
@@ -1137,6 +1142,7 @@ wii_audit() {
     return "$result"
   }
   echo "[READY] $report"
+  wii_art || echo '[WARN] Wii artwork refresh failed; catalogue retained.'
   echo '[READY] Nintendo Wii available at /consoles/wii and /library/wii'
   echo '[INFO] Wii disc-ID matches are not RA hash verification.'
 }
@@ -1599,6 +1605,7 @@ case "${1:-menu}" in
   patches) patch_download ;;
   patch-apply) patch_apply ;;
   status) header ;;
+  wii-art) wii_art ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
   *) echo 'Usage: bash server/manager.sh [menu|audit|export|patches|patch-apply|status]' >&2; exit 2 ;;
