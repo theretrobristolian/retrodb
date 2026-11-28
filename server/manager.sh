@@ -1346,7 +1346,7 @@ saturn_audit() {
   mount_ready || return 1
   saturn_catalogue || return 1
   mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
-  saturn_scan "$root" audit --output "$report" || return 1
+  saturn_scan "$root" audit --output "$report" "$@" || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" || return 1
   chmod 0600 "$report"
   local actions="$HOME/retrodb-exports/RetroDB-Sega-Saturn-Actions.csv"
@@ -1697,7 +1697,7 @@ case "${1:-menu}" in
   patch-apply) patch_apply ;;
   status) header ;;
   wii-art) wii_art ;;
-  saturn-audit) saturn_audit ;;
+  saturn-audit) saturn_audit "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   xbox-rename) xbox_rename ;;
   xbox-audit) xbox_audit ;;
