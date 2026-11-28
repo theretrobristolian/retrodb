@@ -999,7 +999,11 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                    'alt="RetroAchievements game icon" loading="lazy">' if icon_url else '')
     # Choose only one cover, with RA preferred and PSBBN on load failure.
     # The fallback is never displayed alongside the preferred artwork.
-    if platform and platform.slug == "xbox" and disc_id(item):
+    if platform and platform.slug == "wii" and disc_id(item):
+        artwork = (f'<img class="game-cover" src="/art/wii/{disc_id(item)}" alt="Wii game cover" loading="lazy" '
+                   'onerror="this.hidden=true;this.nextElementSibling.hidden=false">'
+                   '<p class="muted" hidden>No GameTDB Wii cover cached yet.</p>')
+    elif platform and platform.slug == "xbox" and disc_id(item):
         artwork = (f'<img class="game-cover" src="/art/xbox/{disc_id(item)}" alt="Xbox game cover" loading="lazy" '
                    'onerror="this.hidden=true;this.nextElementSibling.hidden=false">'
                    '<p class="muted" hidden>No Xbox cover cached yet.</p>')
@@ -1083,7 +1087,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
         extra_info += detail("Genres", ", ".join(extra["genres"][:4]))
     meta_panel = ('<div class="info-pairs">' + release + '</div>') if release else '<p class="muted">No release metadata available yet.</p>'
     online_panel = online_details(online) if online else ""
-    source_label = ("Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; optional GameTDB and RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
+    source_label = ("Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; GameTDB titles and covers; RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
                     else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
                     else "RetroAchievements")
     if extra:
