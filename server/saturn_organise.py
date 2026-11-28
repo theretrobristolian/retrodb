@@ -416,7 +416,10 @@ def write_actions(path,rows):
 def scan(root,hasher,lookup,index,rename_from_dat=True):
     paths=list(discover(root))
     entries=[]; references=Counter(); claimed=set()
-    for cue in (p for p in paths if p.suffix.lower()==".cue"):
+    cues=[p for p in paths if p.suffix.lower()==".cue"]
+    print(f"[SCAN] {len(cues)} Saturn CUE files; full Redump track verification: {'enabled' if index else 'disabled'}",flush=True)
+    for number,cue in enumerate(cues,1):
+        print(f"[{number}/{len(cues)}] {cue.relative_to(root)}",flush=True)
         row=dict.fromkeys(FIELDS,"")
         row.update(title=cue.stem,folder=cue.parent.relative_to(root).as_posix(),filename=cue.name,status="REVIEW",ra_status="NOT_CHECKED",redump_status="NOT_CHECKED",integrity_note="Structural verification pending")
         blocks=[]; text=""
@@ -441,6 +444,8 @@ def scan(root,hasher,lookup,index,rename_from_dat=True):
             if game:
                 row.update(ra_game_id=game["ID"],ra_title=game["Title"],ra_status="SUPPORTED" if int(game.get("NumAchievements") or 0)>0 else "NO_SET")
             exact=exact_dat(blocks,index)
+            if index:
+                print(f"  [REDUMP] {exact or 'No exact ordered track match'}",flush=True)
             row.update(redump_release=exact,redump_status="VERIFIED_TRACKS" if exact else "NO_EXACT_MATCH" if index else "NO_CATALOGUE",integrity_note="All ordered track sizes and SHA-1 hashes match reference" if exact else "No exact ordered track match; may be patched, alternate revision, track layout difference or damaged; not proof of corruption" if index else "Redump DAT unavailable; full disc integrity not independently verified")
             title,source=target_name(cue,exact if rename_from_dat else "",game)
             row.update(title=title,target=title,naming_source=source)
@@ -535,11 +540,28 @@ def main():
     p.add_argument("--ra-catalogue",type=Path)
     p.add_argument("--redump-dat",type=Path)
     p.add_argument("--output",type=Path)
+    p.add_argument("--enrich-only",type=Path,help="Reuse completed audit CSV; no ROM reads")
     p.add_argument("--actions",type=Path)
     p.add_argument("--hashes-dir",type=Path,default=Path("/var/cache/retrodb/providers/retroachievements/games"))
     p.add_argument("--journal",type=Path)
     p.add_argument("--confirm")
     a=p.parse_args()
+    if a.enrich_only:
+        if a.mode!="audit" or not a.output or not a.actions:
+            p.error("--enrich-only requires audit, --output and --actions")
+        with a.enrich_only.open(newline="",encoding="utf-8-sig") as f:
+            reader=csv.DictReader(f)
+            if not set(FIELDS).issubset(reader.fieldnames or []):
+                p.error("Audit CSV schema mismatch; run full audit first")
+            rows=list(reader)
+        enrich_actions(rows,a.hashes_dir)
+        tmp=a.output.with_name(a.output.name+".tmp")
+        with tmp.open("w",newline="",encoding="utf-8") as f:
+            w=csv.DictWriter(f,FIELDS);w.writeheader();w.writerows(rows)
+        os.replace(tmp,a.output)
+        write_actions(a.actions,rows)
+        print(f"[OK] Enriched {len(rows)} audit records without rereading disc images",flush=True)
+        return
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Saturn root unavailable")
     if a.mode=="apply" and (a.confirm!="RENAME SATURN" or not a.journal):
