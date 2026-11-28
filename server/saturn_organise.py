@@ -89,7 +89,7 @@ from xbox_import import move_new
 FIELDS = ("title","folder","filename","tracks","files","size_bytes","serial","status",
           "ra_hash","ra_game_id","ra_title","ra_status","reason","collection_status",
           "candidate_ra_id","local_alternative","target","naming_source","header_region",
-          "candidate_ra_title","ra_game_url","recommended_action","registered_hashes","release_type","recommended_release","recommended_region","identity_evidence","translation_note")
+          "candidate_ra_title","ra_game_url","recommended_action","registered_hashes","release_type","recommended_release","recommended_region","identity_evidence","translation_note","redump_status","redump_release","integrity_note")
 def excluded(name):
     return name.startswith((".", "OLD_", "NEW_")) or name.casefold() in {"z-done","z-error","z-originals","zother"}
 
@@ -108,12 +108,19 @@ def ra_hash(cue, hasher):
         raise ValueError("Saturn RAHasher failed")
     return hits[-1].lower()
 
+class RACatalogue(defaultdict):
+    def __init__(self):
+        super().__init__(dict)
+        self.games = {}
+
+
 def load_ra(path):
-    index = defaultdict(dict)
+    index = RACatalogue()
     if path and path.is_file():
         for game in json.loads(path.read_text()):
             if int(game.get("ConsoleID",39)) != 39:
                 continue
+            index.games[str(game["ID"])] = game
             for h in game.get("Hashes",[]):
                 if isinstance(h,str) and HASH.fullmatch(h):
                     index[h.lower()][str(game["ID"])] = game
@@ -267,7 +274,7 @@ def product_key(value):
 
 
 def reconcile(entries, lookup):
-    games = {}
+    games = dict(getattr(lookup,"games",{}))
     by_title = defaultdict(set)
     local = defaultdict(set)
     by_serial = defaultdict(set)
@@ -348,6 +355,8 @@ def reconcile(entries, lookup):
                        local_alternative=alt["folder"]+"/"+alt["filename"],
                        recommended_action="Keep or archive unmatched release; verified local alternative exists",
                        reason="Unique title identity and matching disc number; local alternative has registered hash; this image remains unmatched")
+        elif supported and title_ids and not game.get("Hashes"):
+            row.update(collection_status="REVIEW",recommended_action="RA title has achievements but no registered image hashes; check listing",reason="Catalogue identity only; no supported release hash available")
         elif supported and title_ids:
             row.update(collection_status="ALTERNATIVE_REQUIRED",
                        recommended_action="Check RA supported game files for region/revision and acquire a verified compatible image",
@@ -404,12 +413,12 @@ def write_actions(path,rows):
         w.writerows(sorted(grouped.values(),key=lambda r:(r["collection_status"],r["title"].casefold())))
 
 
-def scan(root,hasher,lookup,index):
+def scan(root,hasher,lookup,index,rename_from_dat=True):
     paths=list(discover(root))
     entries=[]; references=Counter(); claimed=set()
     for cue in (p for p in paths if p.suffix.lower()==".cue"):
         row=dict.fromkeys(FIELDS,"")
-        row.update(title=cue.stem,folder=cue.parent.relative_to(root).as_posix(),filename=cue.name,status="REVIEW",ra_status="NOT_CHECKED")
+        row.update(title=cue.stem,folder=cue.parent.relative_to(root).as_posix(),filename=cue.name,status="REVIEW",ra_status="NOT_CHECKED",redump_status="NOT_CHECKED",integrity_note="Structural verification pending")
         blocks=[]; text=""
         try:
             _,blocks=parse(cue)
@@ -418,6 +427,7 @@ def scan(root,hasher,lookup,index):
                 claimed.add(b["path"])
             if is_test_suite(cue, blocks):
                 row.update(title="240p Test Suite", target="240p Test Suite", naming_source="Homebrew ISO/CUE", tracks=1, files=1, size_bytes=blocks[0]["path"].stat().st_size, ra_status="NOT_CHECKED")
+                row.update(redump_status="EXEMPT",integrity_note="Homebrew ISO/CUE; no retail Redump comparison")
                 text=cue.read_text(encoding="utf-8-sig")
                 row["status"]="VALID" if cue.parent==root/"240p Test Suite" else "TIDY_CANDIDATE"
                 entries.append((cue,blocks,text,row))
@@ -431,7 +441,8 @@ def scan(root,hasher,lookup,index):
             if game:
                 row.update(ra_game_id=game["ID"],ra_title=game["Title"],ra_status="SUPPORTED" if int(game.get("NumAchievements") or 0)>0 else "NO_SET")
             exact=exact_dat(blocks,index)
-            title,source=target_name(cue,exact,game)
+            row.update(redump_release=exact,redump_status="VERIFIED_TRACKS" if exact else "NO_EXACT_MATCH" if index else "NO_CATALOGUE",integrity_note="All ordered track sizes and SHA-1 hashes match reference" if exact else "No exact ordered track match; may be patched, alternate revision, track layout difference or damaged; not proof of corruption" if index else "Redump DAT unavailable; full disc integrity not independently verified")
+            title,source=target_name(cue,exact if rename_from_dat else "",game)
             row.update(title=title,target=title,naming_source=source)
             text=cue_layout(cue,blocks,title)
             destination=root/title
@@ -537,13 +548,17 @@ def main():
         p.error("Interrupted stage exists; inspect journal before retrying")
     if (a.root/"z-originals").is_symlink():
         p.error("Unsafe backup directory")
-    entries=scan(a.root,a.hasher,load_ra(a.ra_catalogue),dat_index(a.redump_dat))
+    index=dat_index(a.redump_dat)
+    if a.redump_dat and not index:
+        p.error("Redump DAT contains no usable ordered BIN track hashes")
+    entries=scan(a.root,a.hasher,load_ra(a.ra_catalogue),index,rename_from_dat=a.mode!="audit")
     for cue,blocks,text,row in entries:
         if row["status"]!="VALID":
             print(row["status"],cue.relative_to(a.root),"->",row["target"],row["reason"])
     print("[SATURN]",len(entries),"records |",dict(Counter(r["status"] for _,_,_,r in entries)))
     print("[RA]",dict(Counter(r["ra_status"] for _,_,_,r in entries)))
     print("[COLLECTION]",dict(Counter(r["collection_status"] for _,_,_,r in entries)))
+    print("[REDUMP]",dict(Counter(r["redump_status"] or "NOT_CHECKED" for _,_,_,r in entries)))
     rows=[r for _,_,_,r in entries]
     enrich_actions(rows,a.hashes_dir)
     if a.actions:
