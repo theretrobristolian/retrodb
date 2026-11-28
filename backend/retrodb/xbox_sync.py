@@ -1,6 +1,9 @@
 """Read-only original Xbox XISO catalogue. No RetroAchievements dependency."""
 from __future__ import annotations
 import argparse
+import hashlib
+import httpx
+from retrodb.providers.xbox import lookup, release_index
 from datetime import date, datetime, timezone
 import os
 from pathlib import Path
@@ -60,7 +63,10 @@ def identity(path):
             ident = struct.unpack_from("<I", data, 8)[0]
             title = data[12:92].decode("utf-16-le", errors="replace").split("\0", 1)[0].strip()
             region = struct.unpack_from("<I", data, 0xa0)[0]
-            return title, f"{ident:08X}", region
+            if size > 128 * 1024**2:
+                raise ValueError('Unexpected XBE size')
+            digest = hashlib.md5(read(start, size)).hexdigest().upper()
+            return title, f"{ident:08X}", region, digest
         raise ValueError("No root default.xbe")
 
 def display_title(path):
@@ -71,15 +77,24 @@ def sync(mount):
     if not os.path.ismount(mount) or not root.is_dir() or root.is_symlink():
         raise RuntimeError("RetroNAS Xbox mount unavailable")
     rows = []
+    releases = release_index()
     for path in sorted(root.iterdir()):
         if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".iso" or path.name.startswith((".", "OLD_", "NEW_")):
             continue
         try:
-            title, ident, mask = identity(path)
+            title, ident, mask, digest = identity(path)
         except (OSError, ValueError) as exc:
             print("[REVIEW]", path.name, exc)
             continue
-        rows.append((path, display_title(path) or title, ident, mask, title, path.stat()))
+        try:
+            meta = lookup(ident, digest)
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            print("[WARN] Xbox metadata", ident, type(exc).__name__)
+            meta = {}
+        release = releases.get(digest) or {}
+        if release.get("id") != ident:
+            release = {}
+        rows.append((path, meta.get("title") or display_title(path) or title, ident, mask, title, path.stat(), digest, release))
     now = datetime.now(timezone.utc)
     with Session(get_engine()) as db:
         source = db.scalar(select(CollectionSource).where(CollectionSource.slug == "retronas"))
@@ -93,7 +108,7 @@ def sync(mount):
             db.add(platform)
             db.flush()
         seen = set()
-        for path, title, ident, mask, internal, st in rows:
+        for path, title, ident, mask, internal, st, digest, release in rows:
             relative = (ROOT / path.name).as_posix()
             seen.add(relative)
             item = db.scalar(select(LibraryItem).where(LibraryItem.source_id == source.id, LibraryItem.relative_path == relative))
@@ -111,7 +126,7 @@ def sync(mount):
             item.ra_hash = None
             item.ra_match_status = None
             item.ra_game_title = title[:500]
-            item.ra_hash_error = f"Xbox ID: {ident}; XBE region mask: {mask:X}; Internal title: {internal}"[:500]
+            item.ra_hash_error = (f"Xbox ID: {ident}; XBE region mask: {mask:X}; XBE MD5: {digest}; Retail region: {release.get('region', '')}; Publisher: {release.get('publisher', '')}; Internal title: {internal}")[:500]
             item.ra_hashed_at = None
         for item in db.scalars(select(LibraryItem).where(LibraryItem.source_id == source.id, LibraryItem.platform_id == platform.id)):
             if item.relative_path not in seen:
