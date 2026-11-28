@@ -1,5 +1,19 @@
 # RetroDB server
 
+## November 2026 library and installer updates
+
+- **Sega 32X:** normal audit and preview-first ZIP naming; concise title/region names, preserved prototype/hack/revision qualifiers and exact-hash region checks where available. Renaming does not alter the inner ROM.
+- **Nintendo Wii:** GameTDB exact disc-ID title cache; loose ISO/WBFS import into disc-ID folders, collision checks and no image rewriting. Existing folder names can be corrected while retaining disc IDs. RetroAchievements title candidates are not proof of an exact disc hash.
+- **Sega Mega CD:** preview-first BIN/CUE tidy and compatible track merging; verifies track bytes, layout and RA hash before publishing; retains original directories under OLD_ names. Unsupported layouts remain for review.
+- **Microsoft Xbox (experimental):** incoming ZIP/7z files live directly in `roms/microsoft/xbox`. Rename games → Microsoft Xbox previews archive imports; apply currently processes one archive, builds an unsplit XISO and checks a round-trip file manifest plus NAS copy SHA-256. Successful archives move to `z-done`; independently detected archive errors move to `z-error`. Both are outside root-only archive discovery. No permanent extracted copy is intended. Filename-based naming only for now; title/region metadata, updater removal, XBE patching, extracted-folder imports, Xbox web catalogue and GOD generation remain outstanding. End-to-end testing on the VM is pending.
+
+### Xbox tool provisioning and future Ansible migration
+
+Both `server/build.sh` and `server/deploy.sh` invoke `server/install-xbox-tools.sh`. It checks for 7z/7zz and extract-xiso, installs missing archive support through APT (7zip preferred, p7zip-full fallback), and builds missing extract-xiso from pinned XboxDev revision `3f5b62cfe68f000b0e3c8a30104973f3a297948e` into `/usr/local/bin`. Existing executables are reused; this is not an automatic upgrade mechanism. The build check mode reports missing tools without changing the host. Internet access is required on first installation.
+
+**Ansible migration TODO:** move base APT packages, pinned tool builds/checksums and version tracking, service account/directories, PostgreSQL setup, configuration permissions, systemd units, migrations and health checks into idempotent roles. Preserve the existing read-only NAS audit and explicitly confirmed temporary writable mount boundaries. Keep credentials outside the repository. Add clean-install and repeat-run tests before replacing shell installers.
+
+
 **Work in progress — Debian VM reference deployment.** These are the current entry points for the RetroDB application. For the project's purpose, see the [main README](../README.md). Dated experiment logs and older installation advice have been preserved in [server development notes](../docs/development-notes/SERVER-README-HISTORY.md).
 
 ## Existing VM: update RetroDB
