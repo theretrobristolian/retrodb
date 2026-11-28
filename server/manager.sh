@@ -1210,9 +1210,31 @@ xbox_audit() {
     sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
       -m retrodb.providers.thegamesdb --platform xbox --env-file /etc/retrodb/retrodb.env --limit 30 || echo '[WARN] Xbox metadata refresh failed; local catalogue retained.'
   else
-    echo '[INFO] TheGamesDB key not configured; cover lookup skipped.'
+    echo '[INFO] Optional TheGamesDB enrichment disabled; XDB covers are independent.'
   fi
   echo '[READY] Xbox available at /library/xbox'
+}
+
+xbox_rename() {
+  local root="$MOUNT/roms/microsoft/xbox"
+  local rwroot="$PILOT_ROOT/roms/microsoft/xbox"
+  local source answer rc=0 journal_dir="$HOME/retrodb-exports/xbox-rename-journals"
+  mount_ready || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.xbox_rename preview --root "$root" || return 1
+  read -rp 'Type RENAME XBOX to apply proposed XISO names (no overwrite): ' answer
+  [[ "$answer" == "RENAME XBOX" ]] || return 0
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active'; return 1; fi
+  mkdir -p -m 0700 "$journal_dir" || return 1
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  ( umask 077; sudo env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.xbox_rename apply --root "$rwroot" --confirm "RENAME XBOX" --journal "$journal_dir/rename-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl" ) || rc=$?
+  sudo umount "$PILOT_ROOT" || return 1
+  xbox_audit || return 1
+  return "$rc"
 }
 
 xbox_import() {
@@ -1577,6 +1599,7 @@ menu() {
         echo '  7) Sega Dreamcast - Organise CHD/GDI releases (preview first)'
         echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
         echo '  9) Microsoft Xbox - Import archives to XISO (preview first)'
+        echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
         read -rp 'Platform: ' platform_choice
         case "$platform_choice" in
           1) run ps1_rename_all ;;
@@ -1588,6 +1611,7 @@ menu() {
           7) run dreamcast_rename ;;
           8) run gamecube_rename ;;
           9) run xbox_import ;;
+          10) run xbox_rename ;;
           *) echo 'Cancelled' ;;
         esac
         pause ;;
@@ -1606,6 +1630,7 @@ case "${1:-menu}" in
   patch-apply) patch_apply ;;
   status) header ;;
   wii-art) wii_art ;;
+  xbox-rename) xbox_rename ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
   *) echo 'Usage: bash server/manager.sh [menu|audit|export|patches|patch-apply|status]' >&2; exit 2 ;;
