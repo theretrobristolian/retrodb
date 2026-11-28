@@ -20,7 +20,7 @@ FIELDS = ("title","folder","filename","tracks","files","size_bytes","serial","st
           "ra_hash","ra_game_id","ra_title","ra_status","reason","collection_status",
           "candidate_ra_id","local_alternative","target","naming_source","header_region")
 def excluded(name):
-    return name.startswith((".", "OLD_", "NEW_")) or name.casefold() in {"z-done","z-error","z-originals"}
+    return name.startswith((".", "OLD_", "NEW_")) or name.casefold() in {"z-done","z-error","z-originals","zother"}
 
 def discover(root):
     for folder, dirs, files in os.walk(root, followlinks=False):
@@ -110,6 +110,15 @@ def safe_name(name):
     return name
 
 def target_name(cue, exact, game):
+    # Translation provenance belongs to the release, not just its CUE name.
+    # A folder called Translated is not evidence of a particular language.
+    translated = any(p.casefold() == "translated" for p in cue.parent.parts)
+    if translated:
+        stem = cue.parent.name if cue.parent.name.casefold() != "translated" else cue.stem
+        stem = re.sub(r"\s*[-–]?\s*Translated\s*$", "", stem, flags=re.I).strip()
+        if not re.search(r"\((?:English|Translation|English Translation)\)", stem, re.I):
+            stem += " (Translation)"
+        return safe_name(stem), "Translation folder label (unverified patch)"
     if exact:
         return safe_name(exact),"Redump SHA-1"
     # Preserve region/revision/disc qualifiers from original name; RA hashes
@@ -279,9 +288,14 @@ def main():
             w=csv.DictWriter(f,FIELDS);w.writeheader();w.writerows(r for _,_,_,r in entries)
     if a.mode=="apply":
         with a.journal.open("x"): pass
+        done = skipped = 0
         for cue,blocks,text,row in entries:
             if row["status"]=="TIDY_CANDIDATE":
-                apply(a.root,cue,blocks,text,row,a.hasher,a.journal)
+                if apply(a.root,cue,blocks,text,row,a.hasher,a.journal):
+                    done += 1
+                else:
+                    skipped += 1
+        print(f"[SUMMARY] Converted: {done} | Skipped (NAS space): {skipped}", flush=True)
 
 if __name__=="__main__":
     main()
