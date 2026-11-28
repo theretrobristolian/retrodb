@@ -198,6 +198,12 @@ def target_name(cue, exact, game):
         stem=cue.parent.name + " ("+stem+")"
     return safe_name(stem),"Existing release name (unverified)"
 
+def is_test_suite(cue, blocks):
+    return (cue.stem.casefold() == "240psuite" and len(blocks) == 1
+            and blocks[0]["path"].name.casefold() == "240psuite.iso"
+            and len(blocks[0]["tracks"]) == 1
+            and blocks[0]["tracks"][0]["mode"] == "MODE1/2048")
+
 def cue_layout(cue,blocks,title):
     lines,_=parse(cue)
     if len({b["width"] for b in blocks})!=1:
@@ -235,6 +241,12 @@ def scan(root,hasher,lookup,index):
             for b in blocks:
                 references[b["path"]]+=1
                 claimed.add(b["path"])
+            if is_test_suite(cue, blocks):
+                row.update(title="240p Test Suite", target="240p Test Suite", naming_source="Homebrew ISO/CUE", tracks=1, files=1, size_bytes=blocks[0]["path"].stat().st_size, ra_status="NOT_CHECKED")
+                text=cue.read_text(encoding="utf-8-sig")
+                row["status"]="VALID" if cue.parent==root/"240p Test Suite" else "TIDY_CANDIDATE"
+                entries.append((cue,blocks,text,row))
+                continue
             serial,region,internal=header(blocks)
             row.update(serial=serial,header_region=region,tracks=sum(len(b["tracks"]) for b in blocks),files=len(blocks),size_bytes=sum(b["path"].stat().st_size for b in blocks))
             h=ra_hash(cue,hasher)
@@ -286,10 +298,11 @@ def apply(root,cue,blocks,text,row,hasher,journal):
     record(journal,dict(state="planned",source=[str(p.relative_to(root)) for p in original],target=title,stage=stage.name,backup=str(backup.relative_to(root))))
     stage.mkdir()
     try:
-        write_verified(blocks,stage/(title+".bin"))
-        new=stage/(title+".cue")
-        with new.open("x",encoding="utf-8") as f:
-            f.write(text); f.flush(); os.fsync(f.fileno())
+        homebrew=is_test_suite(cue,blocks)
+        write_verified(blocks,stage/(blocks[0]["path"].name if homebrew else title+".bin"))
+        new=stage/(cue.name if homebrew else title+".cue")
+        with new.open("xb") as f:
+            f.write(cue.read_bytes() if homebrew else text.encode("utf-8")); f.flush(); os.fsync(f.fileno())
         _,out=parse(new)
         expected=[]; offset=0
         for b in blocks:
@@ -297,7 +310,7 @@ def apply(root,cue,blocks,text,row,hasher,journal):
                 expected.append((t["mode"],[(i,v+offset) for i,v in t["indexes"]]))
             offset+=b["frames"]
         actual=[(t["mode"],t["indexes"]) for b in out for t in b["tracks"]]
-        if actual!=expected or ra_hash(new,hasher)!=row["ra_hash"]:
+        if actual!=expected or (not homebrew and ra_hash(new,hasher)!=row["ra_hash"]) or (homebrew and digest(new)!=snapshots[cue][2]):
             raise ValueError("Track layout or RA hash mismatch")
         for p,(size,mtime,h) in snapshots.items():
             if (p.stat().st_size,p.stat().st_mtime_ns,digest(p))!=(size,mtime,h):
