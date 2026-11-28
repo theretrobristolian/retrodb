@@ -1325,6 +1325,54 @@ gamecube_audit() {
   echo '[READY] GameCube available at /library/gamecube'
 }
 
+saturn_catalogue() {
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-saturn
+}
+
+saturn_scan() {
+  local root="$1" mode="$2"; shift 2
+  local dat="/var/cache/retrodb/providers/redump/saturn.dat"
+  local extra=()
+  if sudo test -r "$dat"; then extra=(--redump-dat "$dat"); else echo '[INFO] No Saturn Redump DAT; existing release names retained unless verified.'; fi
+  sudo python3 "$HERE/saturn_organise.py" "$mode" --root "$root" \
+    --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json "${extra[@]}" "$@"
+}
+
+saturn_audit() {
+  local root="$MOUNT/roms/sega/saturn"
+  local report="$HOME/retrodb-exports/RetroDB-Sega-Saturn.csv"
+  mount_ready || return 1
+  saturn_catalogue || return 1
+  mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
+  saturn_scan "$root" audit --output "$report" || return 1
+  sudo chown "$(id -un):$(id -gn)" "$report" || return 1
+  chmod 0600 "$report"
+  echo "[READY] $report"
+}
+
+saturn_rename() {
+  local root="$MOUNT/roms/sega/saturn" rwroot="$PILOT_ROOT/roms/sega/saturn"
+  local journal_dir="$HOME/retrodb-exports/saturn-rename-journals" answer source journal rc=0
+  mount_ready || return 1
+  saturn_catalogue || return 1
+  saturn_scan "$root" preview || return 1
+  read -rp 'Type RENAME SATURN to flatten and merge verified discs (originals retained): ' answer
+  [[ "$answer" == "RENAME SATURN" ]] || return 0
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active.'; return 1; fi
+  mkdir -p -m 0700 "$journal_dir" || return 1
+  journal="$journal_dir/merge-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  ( umask 077; saturn_scan "$rwroot" apply --journal "$journal" --confirm "RENAME SATURN" ) || rc=$?
+  sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
+  echo "[INFO] Saturn journal: $journal"
+  (( rc == 0 )) || return "$rc"
+  saturn_audit
+}
+
 megacd_rename() {
   local root="$MOUNT/roms/sega/megacd"
   local rwroot="$PILOT_ROOT/roms/sega/megacd"
@@ -1600,6 +1648,7 @@ menu() {
         echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
         echo '  9) Microsoft Xbox - Import archives to XISO (preview first)'
         echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
+        echo ' 11) Sega Saturn - Flatten folders and merge BIN/CUE (retain originals)'
         read -rp 'Platform: ' platform_choice
         case "$platform_choice" in
           1) run ps1_rename_all ;;
@@ -1612,6 +1661,7 @@ menu() {
           8) run gamecube_rename ;;
           9) run xbox_import ;;
           10) run xbox_rename ;;
+          11) run saturn_rename ;;
           *) echo 'Cancelled' ;;
         esac
         pause ;;
@@ -1630,6 +1680,8 @@ case "${1:-menu}" in
   patch-apply) patch_apply ;;
   status) header ;;
   wii-art) wii_art ;;
+  saturn-audit) saturn_audit ;;
+  saturn-rename) saturn_rename ;;
   xbox-rename) xbox_rename ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
