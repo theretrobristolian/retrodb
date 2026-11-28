@@ -18,6 +18,7 @@ from retrodb.models import LibraryItem, Platform
 CACHE = Path("/var/cache/retrodb/providers/thegamesdb")
 API = "https://api.thegamesdb.net/v1.1/Games/ByGameName"
 PS3_PLATFORM = 12
+XBOX_PLATFORM = 14
 FIELDS = "players,publishers,genres,overview,coop,alternates"
 IMAGE_LIMIT = 8_000_000
 
@@ -27,12 +28,12 @@ def normalise(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
 
 
-def choose_match(title: str, games: list[dict]) -> dict | None:
+def choose_match(title: str, games: list[dict], platform_id: int = PS3_PLATFORM) -> dict | None:
     """Only exact title/alternative matches on the PS3 platform."""
     wanted = normalise(title)
     matches = []
     for game in games:
-        if not isinstance(game, dict) or str(game.get("platform")) != str(PS3_PLATFORM):
+        if not isinstance(game, dict) or str(game.get("platform")) != str(platform_id):
             continue
         names = [game.get("game_title", "")]
         alternates = game.get("alternates") or []
@@ -61,18 +62,20 @@ def boxart_url(payload: dict, game_id: int) -> str | None:
     return None
 
 
-def sync_one(client: httpx.Client, api_key: str, item: LibraryItem) -> str:
+def sync_one(client: httpx.Client, api_key: str, item: LibraryItem, platform_id: int = PS3_PLATFORM) -> str:
     title = re.sub(r"\s*\[(?:BL|BC)[A-Z]{2}\d{5}\]\s*$", "", Path(item.filename).stem, flags=re.I).strip()
+    if platform_id == XBOX_PLATFORM:
+        title = (item.ra_game_title or title).strip()
     destination = CACHE / f"{item.id}.json"
     if destination.exists():
         return "cached"
     response = client.get(API, params={
-        "apikey": api_key, "name": title, "filter[platform]": PS3_PLATFORM,
+        "apikey": api_key, "name": title, "filter[platform]": platform_id,
         "fields": FIELDS, "include": "boxart",
     })
     response.raise_for_status()
     payload = response.json()
-    match = choose_match(title, (payload.get("data") or {}).get("games") or [])
+    match = choose_match(title, (payload.get("data") or {}).get("games") or [], platform_id)
     if match is None:
         return "unmatched"
     game_id = int(match["id"])
@@ -111,19 +114,25 @@ def sync_one(client: httpx.Client, api_key: str, item: LibraryItem) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--platform", choices=("playstation-3", "xbox"), default="playstation-3")
+    parser.add_argument("--env-file", type=Path)
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--delay", type=float, default=1.0)
     args = parser.parse_args()
     if not 1 <= args.limit <= 100 or args.delay < 0.5:
         parser.error("limit must be 1..100, delay at least 0.5")
+    if args.env_file:
+        from retrodb.cli import load_environment_file
+        load_environment_file(args.env_file)
+    platform_id = XBOX_PLATFORM if args.platform == "xbox" else PS3_PLATFORM
     key = os.environ.get("RETRODB_THEGAMESDB_API_KEY", "").strip()
     if not key:
         parser.error("RETRODB_THEGAMESDB_API_KEY required")
     CACHE.mkdir(parents=True, exist_ok=True)
     with Session(get_engine()) as db, httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": "RetroDB/0.1"}) as client:
-        platform = db.scalar(select(Platform).where(Platform.slug == "playstation-3"))
+        platform = db.scalar(select(Platform).where(Platform.slug == args.platform))
         if platform is None:
-            parser.error("PS3 inventory missing; run library scan")
+            parser.error("Platform inventory missing; run library scan")
         items = db.scalars(select(LibraryItem).where(
             LibraryItem.platform_id == platform.id, LibraryItem.is_missing.is_(False)
         ).order_by(LibraryItem.id)).all()
@@ -137,7 +146,7 @@ def main() -> None:
                 break
             attempted += 1
             try:
-                result = sync_one(client, key, item)
+                result = sync_one(client, key, item, platform_id)
             except (httpx.HTTPError, ValueError, OSError) as exc:
                 result = "failed"
                 print(f"[WARN] {item.filename}: {exc}")
@@ -147,7 +156,7 @@ def main() -> None:
             print(f"{result.upper():9} {item.filename}")
             if attempted < args.limit:
                 time.sleep(args.delay)
-        print("TheGamesDB PS3 cache:", counters, "| API requests:", attempted)
+        print("TheGamesDB " + args.platform + " cache:", counters, "| API requests:", attempted)
 
 
 if __name__ == "__main__":
