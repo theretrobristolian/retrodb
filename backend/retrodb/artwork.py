@@ -188,3 +188,13 @@ def art_location(game_id: int | None, kind: str, provider_path: object) -> str |
         if path.is_file() and path.stat().st_size:
             return f"/art/ra/{game_id}/{kind}"
     return remote
+
+@router.get("/art/xbox/{ident}", include_in_schema=False)
+def xbox_cover(ident: str):
+    from retrodb.providers.xbox import CACHE
+    if not re.fullmatch(r"[0-9A-F]{8}", ident):
+        raise HTTPException(404, "Invalid Xbox title ID")
+    path = CACHE / (ident + ".jpg")
+    if not path.is_file():
+        raise HTTPException(404, "No cached Xbox cover")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
