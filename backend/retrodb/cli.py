@@ -76,6 +76,7 @@ def main() -> int:
     sync_cd_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync_saturn_parser = subparsers.add_parser("ra-sync-saturn", help="cache official Sega Saturn hashes")
     sync_saturn_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
+    sync_saturn_parser.add_argument("--audit", type=Path, help="fetch release descriptions for acquisition candidates")
     sync_dc_parser = subparsers.add_parser("ra-sync-dreamcast", help="cache official Dreamcast hashes")
     sync_dc_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync_gc_parser = subparsers.add_parser("ra-sync-gamecube", help="cache official GameCube hashes")
@@ -250,6 +251,18 @@ def main() -> int:
                 f"[OK] {system_name}: {result.games} games, "
                 f"{result.hashes} hashes ({source})."
             )
+        if args.command == "ra-sync-saturn" and args.audit:
+            import csv
+            with args.audit.open(newline="", encoding="utf-8-sig") as handle:
+                ids = sorted({int(row["candidate_ra_id"]) for row in csv.DictReader(handle)
+                              if row.get("collection_status") == "ALTERNATIVE_REQUIRED"
+                              and row.get("candidate_ra_id", "").isdigit()})
+            for game_id in ids:
+                try:
+                    records = client.get_game_hashes(game_id, force=args.force)
+                    print(f"[OK] Saturn RA game {game_id}: {len(records)} registered release descriptions (cached).")
+                except RetroAchievementsError as exc:
+                    print(f"[WARNING] Optional Saturn release descriptions for RA {game_id} unavailable: {exc}")
         if args.command == "ra-sync-32x":
             # Only a few reviewed mismatch candidates need release metadata.
             # Failure to retrieve optional descriptions must never block
