@@ -89,7 +89,7 @@ from xbox_import import move_new
 FIELDS = ("title","folder","filename","tracks","files","size_bytes","serial","status",
           "ra_hash","ra_game_id","ra_title","ra_status","reason","collection_status",
           "candidate_ra_id","local_alternative","target","naming_source","header_region",
-          "candidate_ra_title","ra_game_url","recommended_action","registered_hashes","release_type","recommended_release","recommended_region")
+          "candidate_ra_title","ra_game_url","recommended_action","registered_hashes","release_type","recommended_release","recommended_region","identity_evidence","translation_note")
 def excluded(name):
     return name.startswith((".", "OLD_", "NEW_")) or name.casefold() in {"z-done","z-error","z-originals","zother"}
 
@@ -260,10 +260,17 @@ def identity(title):
     return ALIASES.get(key,key), variant
 
 
+def product_key(value):
+    # Ignore spacing/hyphens but reject generic or missing product IDs.
+    key = re.sub(r"[^A-Z0-9]", "", str(value).upper())
+    return key if re.fullmatch(r"(?:T|GS|MK|H|HDR|610|612)[A-Z0-9]*\d[A-Z0-9]*",key) and len(key)>=5 else ""
+
+
 def reconcile(entries, lookup):
     games = {}
     by_title = defaultdict(set)
     local = defaultdict(set)
+    by_serial = defaultdict(set)
     valid = [r for _,_,_,r in entries if r["status"] in ("VALID","TIDY_CANDIDATE")]
     for group in lookup.values():
         for ident, game in group.items():
@@ -276,15 +283,21 @@ def reconcile(entries, lookup):
     for row in valid:
         if row["ra_status"] in ("SUPPORTED","NO_SET"):
             local[identity(row["title"])[0]].add(str(row["ra_game_id"]))
+            serial = product_key(row.get("serial",""))
+            if serial:
+                by_serial[serial].add(str(row["ra_game_id"]))
     for _,_,_,row in entries:
         state = row["ra_status"]
         title = row["title"]
-        row["release_type"] = ("Multimedia" if re.search(r"^Playboy - Karaoke Collection Volume [12]\\b",title,re.I) else "Homebrew" if row.get("naming_source")=="Homebrew ISO/CUE" else
+        row["release_type"] = ("Multimedia" if re.search(r"^Playboy\b.*\bKaraoke\b",title,re.I) else "Homebrew" if row.get("naming_source")=="Homebrew ISO/CUE" else
             "Demo" if re.search(r"^Sega Flash\b|\(Demo\)|^Sega Screams\b",title,re.I) else
             "Utility" if re.search(r"^Custom Web Browser\b",title,re.I) else
             "Prototype" if re.search(r"\(Proto(?:type)?[^)]*\)",title,re.I) else
             "Translation" if re.search(r"\((?:English|Translation|English Translation)\)",title,re.I) else
             "Unlicensed" if "(Unl)" in title else "Retail")
+        if re.match(r"^Akumajou Dracula X - Gekka no Yasoukyoku\b",title,re.I) and state=="UNMATCHED":
+            row["translation_note"]="Owner identifies this copy as a language-patched Japanese release; patch version not verified. Preserve it independently of the RA-compatible retail release."
+            row["release_type"]="Translation"
         row["collection_status"] = state
         if row["status"] == "REVIEW":
             row.update(collection_status="REVIEW", recommended_action="Review image or CUE")
@@ -303,7 +316,14 @@ def reconcile(entries, lookup):
             row.update(collection_status="REVIEW",recommended_action="Investigate hash or identity")
             continue
         k, variant = identity(row["title"])
-        ids = by_title.get(k,set()) | local.get(k,set())
+        title_ids = by_title.get(k,set()) | local.get(k,set())
+        serial = product_key(row.get("serial",""))
+        serial_ids = by_serial.get(serial,set()) if serial else set()
+        ids = title_ids | serial_ids
+        row["identity_evidence"] = ("Title and local product number" if title_ids and serial_ids and title_ids==serial_ids
+                                    else "Title/alias" if title_ids and not serial_ids
+                                    else "Local product number only" if serial_ids and not title_ids
+                                    else "Conflicting or ambiguous identity" if ids else "No local identity evidence")
         # Different regional names may only be joined through a unique RA
         # catalogue alias or an exact matching local title with a verified ID.
         if len(ids)!=1:
@@ -322,16 +342,18 @@ def reconcile(entries, lookup):
                         and str(v["ra_game_id"])==ident
                         and identity(v["title"])[1]==variant
                         and (identity(v["title"])[0]==k or ident in by_title.get(identity(v["title"])[0],set()))]
-        if alternatives:
+        if alternatives and title_ids:
             alt=sorted(alternatives,key=lambda v:(v["ra_status"]!="SUPPORTED",v["folder"]))[0]
             row.update(collection_status="SOFT_PASS" if alt["ra_status"]=="SUPPORTED" else "SOFT_PASS_NO_SET",
                        local_alternative=alt["folder"]+"/"+alt["filename"],
                        recommended_action="Keep or archive unmatched release; verified local alternative exists",
                        reason="Unique title identity and matching disc number; local alternative has registered hash; this image remains unmatched")
-        elif supported:
+        elif supported and title_ids:
             row.update(collection_status="ALTERNATIVE_REQUIRED",
                        recommended_action="Check RA supported game files for region/revision and acquire a verified compatible image",
                        reason="Unique RA title candidate with achievements; no verified equivalent disc found locally")
+        elif not title_ids:
+            row.update(collection_status="REVIEW",recommended_action="Check product-number candidate against game/edition; no automatic acquisition",reason="Product number alone is not sufficient for release equivalence")
         else:
             row.update(collection_status="TITLE_NO_SET",recommended_action="No achievement set; no replacement needed for RA",
                        reason="Unique title candidate, but no achievement set")
@@ -366,7 +388,7 @@ def enrich_actions(rows, hashes_dir):
 
 
 def write_actions(path,rows):
-    fields=("collection_status","candidate_ra_id","candidate_ra_title","title","recommended_release","recommended_region","ra_game_url","recommended_action","registered_hashes","reason")
+    fields=("collection_status","candidate_ra_id","candidate_ra_title","title","recommended_release","recommended_region","ra_game_url","recommended_action","registered_hashes","reason","identity_evidence","translation_note")
     grouped={}
     for row in rows:
         if row["collection_status"] not in ("ALTERNATIVE_REQUIRED","REVIEW"):
