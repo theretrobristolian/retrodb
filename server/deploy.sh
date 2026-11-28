@@ -60,6 +60,7 @@ print("[OK] Python source syntax validated before deployment")
 PYCHECK
 }
 run_step 'Validating Python syntax before deployment' validate_python_syntax
+run_step 'Checking Xbox conversion dependencies' bash "$SOURCE_ROOT/server/install-xbox-tools.sh"
 
 if ! grep -q '^RETRODB_DATABASE_URL=' "$CONFIG_FILE" 2>/dev/null; then
     DB_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
