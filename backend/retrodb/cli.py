@@ -74,6 +74,8 @@ def main() -> int:
     sync_wii_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync_cd_parser = subparsers.add_parser("ra-sync-megacd", help="cache official Sega CD hashes")
     sync_cd_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
+    sync_saturn_parser = subparsers.add_parser("ra-sync-saturn", help="cache official Sega Saturn hashes")
+    sync_saturn_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync_dc_parser = subparsers.add_parser("ra-sync-dreamcast", help="cache official Dreamcast hashes")
     sync_dc_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync_gc_parser = subparsers.add_parser("ra-sync-gamecube", help="cache official GameCube hashes")
@@ -224,6 +226,7 @@ def main() -> int:
             (("sega-32x", 10, "Sega 32X"),) if args.command == "ra-sync-32x"
             else (("wii", 19, "Nintendo Wii"),) if args.command == "ra-sync-wii"
             else (("megacd", 9, "Sega CD"),) if args.command == "ra-sync-megacd"
+            else (("saturn", 39, "Sega Saturn"),) if args.command == "ra-sync-saturn"
             else (("dreamcast", 40, "Dreamcast"),) if args.command == "ra-sync-dreamcast"
             else (("gamecube", 16, "GameCube"),) if args.command == "ra-sync-gamecube"
             else (
