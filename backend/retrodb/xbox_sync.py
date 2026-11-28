@@ -77,6 +77,7 @@ def sync(mount):
     if not os.path.ismount(mount) or not root.is_dir() or root.is_symlink():
         raise RuntimeError("RetroNAS Xbox mount unavailable")
     rows = []
+    covers = exact = titles = 0
     releases = release_index()
     for path in sorted(root.iterdir()):
         if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".iso" or path.name.startswith((".", "OLD_", "NEW_")):
@@ -94,7 +95,10 @@ def sync(mount):
         release = releases.get(digest) or {}
         if release.get("id") != ident:
             release = {}
-        rows.append((path, meta.get("title") or display_title(path) or title, ident, mask, title, path.stat(), digest, release))
+        covers += bool(meta.get("artwork"))
+        exact += bool(release.get("region"))
+        titles += bool(meta.get("title"))
+        rows.append((path, meta.get("title") or title or display_title(path), ident, mask, title, path.stat(), digest, release))
     now = datetime.now(timezone.utc)
     with Session(get_engine()) as db:
         source = db.scalar(select(CollectionSource).where(CollectionSource.slug == "retronas"))
@@ -133,6 +137,7 @@ def sync(mount):
                 item.is_missing = True
         db.commit()
     print(f"[OK] Xbox catalogue: {len(rows)} XISOs indexed")
+    print(f"[XBOX METADATA] Titles: {titles} | Covers: {covers} | Exact retail regions: {exact} | Region unverified: {len(rows)-exact}")
 
 def main():
     p = argparse.ArgumentParser()
