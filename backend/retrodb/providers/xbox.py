@@ -42,63 +42,59 @@ def lookup(ident, digest):
             "source": "xemu XDB", "releases": data.get("releases", [])}
 
 def release_index():
-    """Cache public MobCat table; match only exact executable checksums."""
-    from html.parser import HTMLParser
+    """Read the public MobCat SQLite catalogue, not its presentation HTML."""
+    import sqlite3
+    import tempfile
     import time
-    path = CACHE / "releases.json"
+    path = CACHE / "releases-v2.json"
     try:
         if time.time() - path.stat().st_mtime < 7 * 86400:
             return json.loads(path.read_text())
     except (OSError, ValueError):
         pass
-    class Table(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.rows = []
-            self.row = None
-            self.cell = None
-        def handle_starttag(self, tag, attrs):
-            if tag == "tr":
-                self.row = []
-            elif tag == "td" and self.row is not None:
-                self.cell = []
-        def handle_data(self, data):
-            if self.cell is not None:
-                self.cell.append(data)
-        def handle_endtag(self, tag):
-            if tag == "td" and self.cell is not None:
-                self.row.append(" ".join(" ".join(self.cell).split()))
-                self.cell = None
-            elif tag == "tr" and self.row is not None:
-                self.rows.append(self.row)
-                self.row = None
     try:
-        response = httpx.get(MOB, timeout=45, follow_redirects=True)
-        response.raise_for_status()
-        parser = Table()
-        parser.feed(response.text)
-        result = {}
-        for row in parser.rows:
-            if len(row) != 12 or not re.fullmatch(r"[0-9A-Fa-f]{8}", row[1]):
-                continue
-            digest = re.search(r"\b[0-9A-Fa-f]{32}\b", row[11])
-            region = re.search(r"\((USA|Europe|Japan|World|Asia|Australia|Germany|France|Spain|Italy|Korea|Brazil|Canada)(?:,\s*(?:USA|Europe|Japan|World|Asia|Australia|Germany|France|Spain|Italy|Korea|Brazil|Canada))*\)", row[4], re.I)
-            if digest and region:
-                key = digest[0].upper()
-                value = {"id": row[1].upper(), "region": region[0][1:-1], "publisher": row[6]}
-                if key in result and result[key] != value:
-                    result[key] = {}
-                else:
-                    result[key] = value
-        if len(result) < 100:
-            raise ValueError("Unexpected MobCat table format")
         CACHE.mkdir(parents=True, exist_ok=True)
+        response = httpx.get(MOB + "titleIDs.db", timeout=60, follow_redirects=True)
+        response.raise_for_status()
+        if not response.content.startswith(b"SQLite format 3\x00") or len(response.content) > 64 * 1024**2:
+            raise ValueError("Invalid MobCat database")
+        with tempfile.TemporaryDirectory() as work:
+            dbpath = Path(work) / "titles.db"
+            dbpath.write_bytes(response.content)
+            with sqlite3.connect(dbpath.as_uri() + "?mode=ro&immutable=1", uri=True) as db:
+                db.row_factory = sqlite3.Row
+                cursor = db.execute("SELECT * FROM TitleIDs")
+                columns = [x[0] for x in cursor.description]
+                print("[INFO] MobCat columns:", ", ".join(columns))
+                result = {}
+                for row in cursor:
+                    fields = {re.sub(r"[^a-z0-9]", "", k.lower()): str(row[k] or "").strip() for k in columns}
+                    ident = fields.get("titleid", "").upper().removeprefix("0X")
+                    if not re.fullmatch(r"[0-9A-F]{8}", ident):
+                        continue
+                    digest = next((v.upper() for k,v in fields.items() if "md5" in k and "iso" not in k and re.fullmatch(r"[0-9a-fA-F]{32}", v)), "")
+                    if not digest:
+                        continue
+                    # Prefer a named Redump field, otherwise look for an explicit region suffix.
+                    title = next((v for k,v in fields.items() if "redump" in k and ("name" in k or "title" in k) and v), "")
+                    if not title:
+                        title = next((v for v in fields.values() if re.search(r"\((?:USA|Europe|Japan|World|Asia|Australia|Germany|France|Spain|Italy|Korea|Brazil|Canada)(?:, [^()]*)?\)", v)), "")
+                    region_match = re.search(r"\((?:USA|Europe|Japan|World|Asia|Australia|Germany|France|Spain|Italy|Korea|Brazil|Canada)(?:, [^()]*)?\)", title)
+                    region = region_match[0][1:-1] if region_match else ""
+                    value = {"id": ident, "region": region, "publisher": fields.get("publisher", ""), "canonical": title if region else ""}
+                    if digest in result and result[digest] != value:
+                        result[digest] = {}
+                    else:
+                        result[digest] = value
+        if len(result) < 100:
+            raise ValueError("Unexpected MobCat schema or missing XBE hashes")
         temp = path.with_suffix(".tmp")
         temp.write_text(json.dumps(result))
         temp.replace(path)
+        print(f"[OK] MobCat: {len(result)} executable hashes indexed")
         return result
-    except (httpx.HTTPError, OSError, ValueError) as exc:
-        print("[WARN] MobCat release cache:", type(exc).__name__)
+    except (httpx.HTTPError, OSError, ValueError, sqlite3.Error) as exc:
+        print("[WARN] MobCat release cache:", str(exc))
         try:
             return json.loads(path.read_text())
         except (OSError, ValueError):
