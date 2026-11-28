@@ -1349,7 +1349,16 @@ saturn_audit() {
   saturn_scan "$root" audit --output "$report" || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" || return 1
   chmod 0600 "$report"
+  local actions="$HOME/retrodb-exports/RetroDB-Sega-Saturn-Actions.csv"
   local staged="/var/lib/retrodb/reports/saturn-portal-sync.csv" rc=0
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-saturn --audit "$staged" || echo '[WARNING] Release metadata unavailable; using cached descriptions.'
+  saturn_scan "$root" audit --output "$report" --actions "$actions" || return 1
+  sudo chown "$(id -un):$(id -gn)" "$report" "$actions" || return 1
+  chmod 0600 "$report" "$actions"
+  echo "[READY] $actions"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
