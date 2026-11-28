@@ -234,3 +234,128 @@ PROFILES["xbox"] = {
         }
     ]
 }
+
+
+# Sega Saturn hardware and preservation reference.
+PROFILES["saturn"] = {
+    "uk": "8 July 1995",
+    "jp": "22 November 1994",
+    "us": "11 May 1995",
+    "predecessor": None,
+    "successor": "dreamcast",
+    "generation": "Fifth",
+    "overview": "Sega's 32-bit CD-ROM console uses two SH-2 CPUs and separate sprite/polygon and background graphics processors. RetroDB preserves Saturn discs as single BIN/CUE images (with an ISO/CUE exception for the 240p Test Suite), checking ordered track SHA-1 against Redump independently of RetroAchievements hashes.",
+    "cpu": "Dual Hitachi SH-2 32-bit RISC CPUs, approximately 28.6 MHz NTSC / 26.8 MHz PAL; SCU DSP; dedicated SH-1 CD controller",
+    "gpu": "VDP1: sprites, textured quadrilaterals and polygons; VDP2: scrolling backgrounds, rotation planes and display compositing",
+    "memory": "2 MiB work RAM; 1.5 MiB video RAM including framebuffers; 512 KiB sound RAM; 512 KiB CD buffer; 32 KiB battery-backed save RAM",
+    "media": "2× CD-ROM, audio CD, CD+G; Video CD with optional MPEG decoder",
+    "video": "RGB SCART, composite, S-Video, optional RF adapter; 240p/288p and interlaced/high-resolution modes depending on software and region",
+    "audio": "Yamaha SCSP with Motorola 68EC000 sound CPU; 32 slots, PCM/FM synthesis, stereo analogue output",
+    "ports": "Two controller ports, cartridge expansion slot, rear MPEG expansion connector, serial communications connector, AV output",
+    "storage": "32 KiB internal battery-backed SRAM; CR2032; optional 512 KiB backup RAM cartridge; 1 MiB/4 MiB expansion RAM cartridges are not save storage",
+    "revisions": "Model 1 (oval buttons) and Model 2 (round buttons), with multiple VA motherboard revisions. Japanese grey/white and regional black variants, Victor V-Saturn, Hitachi Hi-Saturn and Samsung Saturn. Shell style alone does not establish motherboard or 20/21-pin CD connector compatibility.",
+    "accessories": "Standard digital pads (early Western and Japanese-style six-button designs); 3D Control Pad (analogue stick and triggers, NiGHTS); Arcade Racer steering wheel; Virtua Gun / Stunner CRT light gun; Twin Stick (Virtual On); arcade stick; six-player multitap; mouse; keyboard and NetLink keyboard adapter; 512 KiB Backup RAM Cartridge; 1 MiB and 4 MiB RAM expansion cartridges; game-specific ROM cartridges; Video CD/Movie Card MPEG decoder (selected games and VCD playback); 28.8 kbps US NetLink modem (cartridge slot; compatible direct-dial games), Japanese modem variants; serial link cable for compatible titles.",
+    "guides": [
+        "Identify the VA motherboard revision and CD connector before buying an ODE",
+        "Back up internal saves before replacing CR2032 or installing FRAM",
+        "Check ODE-specific image format and firmware requirements; retain verified original track data",
+        "Original light guns require compatible CRT display timing"
+    ],
+    "sources": [
+        [
+            "Sega hardware overview manual",
+            "https://www.infochunk.com/saturn/segahtml_en/hard/intr/hon/p02_10.htm"
+        ],
+        [
+            "Saturn hardware architecture",
+            "https://www.retroreversing.com/saturn-architecture"
+        ],
+        [
+            "Saturn ODE comparison",
+            "https://www.segasaturnshiro.com/saturn-community-projects/saturn-ode-comparison-chart/"
+        ],
+        [
+            "ConsoleMods Saturn reference",
+            "https://consolemods.org/wiki/Saturn:Saturn_Mods_Wiki"
+        ]
+    ],
+    "modifications": [
+        {
+            "category": "Optical drive alternatives",
+            "title": "Fenrir",
+            "difficulty": "Internal plug-in",
+            "description": "SD-based drive replacement. Check motherboard and 20/21-pin support, firmware and image format. Single BIN/CUE compatibility may depend on layout; retain original track data.",
+            "url": "https://consolemods.org/wiki/Saturn:Fenrir"
+        },
+        {
+            "category": "Optical drive alternatives",
+            "title": "Rhea / Phoebe",
+            "difficulty": "Internal plug-in",
+            "description": "SD-based drive replacements for 20-pin and 21-pin mechanisms respectively; use supported disc formats and revision-specific instructions.",
+            "url": "https://consolemods.org/wiki/Saturn:Phoebe/Rhea"
+        },
+        {
+            "category": "Optical drive alternatives",
+            "title": "Terraonion MODE",
+            "difficulty": "Internal plug-in",
+            "description": "Drive replacement with SATA, USB and microSD storage options. Check current firmware and installation requirements.",
+            "url": "https://www.segasaturnshiro.com/saturn-community-projects/saturn-ode-comparison-chart/"
+        },
+        {
+            "category": "Optical drive alternatives",
+            "title": "Satiator",
+            "difficulty": "Plug-in",
+            "description": "Uses rear MPEG expansion connector, retaining the original optical drive and cartridge slot. Cannot coexist with a Movie Card in that connector.",
+            "url": "https://consolemods.org/wiki/Saturn:Satiator"
+        },
+        {
+            "category": "Optical drive alternatives",
+            "title": "SAROO",
+            "difficulty": "Plug-in",
+            "description": "Cartridge-slot SD loader, retaining original optical drive and MPEG slot. Game compatibility and save/RAM behaviour depend on firmware and hardware; occupies cartridge slot.",
+            "url": "https://github.com/tpunix/SAROO"
+        },
+        {
+            "category": "Preservation",
+            "title": "FRAM save memory upgrade",
+            "difficulty": "Advanced soldering",
+            "description": "Replace battery-backed save SRAM with compatible nonvolatile FRAM. Back up saves first; CR2032 is still needed for clock and other battery-backed functions. Verify motherboard-specific pinout and circuit requirements.",
+            "url": "https://consolemods.org/wiki/Saturn:FRAM_Mod"
+        },
+        {
+            "category": "Preservation",
+            "title": "Battery, capacitors and optical drive maintenance",
+            "difficulty": "Inspection / soldering",
+            "description": "Inspect CR2032, capacitors, power supply and disc mechanism. Back up saves before battery removal; avoid adjusting laser potentiometers without diagnosis.",
+            "url": "https://consolemods.org/wiki/Saturn:Saturn_Mods_Wiki"
+        },
+        {
+            "category": "Region and firmware",
+            "title": "Region-free BIOS",
+            "difficulty": "Advanced soldering",
+            "description": "Replacement BIOS can remove software region checks; does not by itself change PAL/NTSC video timing. Use revision-appropriate installation.",
+            "url": "https://consolemods.org/wiki/Saturn:Saturn_Mods_Wiki"
+        },
+        {
+            "category": "Region and firmware",
+            "title": "50/60 Hz and switchless region mods",
+            "difficulty": "Soldering",
+            "description": "Select regional video timing and region settings with a compatible board-specific modification. Check oscillator and colour encoding implications.",
+            "url": "https://consolemods.org/wiki/Saturn:Saturn_Mods_Wiki"
+        },
+        {
+            "category": "Region and firmware",
+            "title": "Pseudo Saturn Kai",
+            "difficulty": "Cartridge / software",
+            "description": "Homebrew cartridge firmware with disc booting, save tools and selected ODE menus. Features depend on cartridge hardware.",
+            "url": "https://ppcenter.webou.net/pskai/"
+        },
+        {
+            "category": "Video",
+            "title": "RGB SCART and external HDMI scaler",
+            "difficulty": "Plug-in",
+            "description": "Use a correctly wired Saturn RGB cable and a low-latency scaler for modern displays. Original CRT light guns generally require CRT timing.",
+            "url": "https://consolemods.org/wiki/Saturn:Saturn_Mods_Wiki"
+        }
+    ]
+}
