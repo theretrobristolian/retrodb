@@ -1195,6 +1195,35 @@ dreamcast_audit() {
   echo '[READY] Dreamcast available at /library/dreamcast'
 }
 
+xbox_import() {
+  local root="$MOUNT/roms/microsoft/xbox"
+  local rwroot="$PILOT_ROOT/roms/microsoft/xbox"
+  local journal_dir="$HOME/retrodb-exports/xbox-import-journals"
+  local answer source journal rc=0
+  mount_ready || return 1
+  sudo python3 "$HERE/xbox_import.py" preview --root "$root" || rc=$?
+  if (( rc == 3 )); then
+    echo '[INFO] No eligible renames; no writable mount or confirmation required.'
+    return 0
+  fi
+  (( rc == 0 )) || return "$rc"
+  read -rp 'Type IMPORT XBOX to convert one archive to XISO (original retained): ' answer
+  [[ "$answer" == "IMPORT XBOX" ]] || { echo 'Cancelled; no changes made.'; return 0; }
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then
+    echo '[STOP] Temporary writable mount already active.'
+    return 1
+  fi
+  mkdir -p -m 0700 "$journal_dir" || return 1
+  journal="$journal_dir/rename-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  ( umask 077; sudo python3 "$HERE/xbox_import.py" apply --root "$rwroot" --confirm "IMPORT XBOX" ) || rc=$?
+  sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
+  (( rc == 0 )) || { echo '[STOP] Inspect journal before retrying.'; return "$rc"; }
+}
+
 gamecube_rename() {
   local root="$MOUNT/roms/nintendo/gamecube/iso"
   local rwroot="$PILOT_ROOT/roms/nintendo/gamecube/iso"
@@ -1526,6 +1555,7 @@ menu() {
         echo '  6) Sega Mega CD - Merge BIN tracks and tidy CUE names (retain originals)'
         echo '  7) Sega Dreamcast - Organise CHD/GDI releases (preview first)'
         echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
+        echo '  9) Microsoft Xbox - Import one archive to XISO (preview first)'
         read -rp 'Platform: ' platform_choice
         case "$platform_choice" in
           1) run ps1_rename_all ;;
@@ -1536,6 +1566,7 @@ menu() {
           6) run megacd_rename ;;
           7) run dreamcast_rename ;;
           8) run gamecube_rename ;;
+          9) run xbox_import ;;
           *) echo 'Cancelled' ;;
         esac
         pause ;;
