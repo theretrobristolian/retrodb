@@ -239,6 +239,7 @@ export_csv() {
     fi
   done
   printf '\n--- Consolidated exports ---\n'
+  if sudo test -d "$MOUNT/roms/microsoft/xbox"; then xbox_audit || return 1; fi
   ( umask 077; python3 "$HERE/report_excel.py" "$EXPORT" "$excel" "$prep_arg" "$ps1_arg" "$ps3_arg" "$psp_csv" "$wii_csv" "$cd_csv" "$dc_csv" "$gc_csv" "$x32_csv" ) || return 1
   local rename_report="$HOME/retrodb-exports/RetroDB-OPL-Rename-Proposals.csv"
   ( umask 077; sudo python3 "$HERE/report_opl_rename.py" "$EXPORT" "$rename_report" --verify-root "$MOUNT" ) || return 1
@@ -1195,6 +1196,19 @@ dreamcast_audit() {
   echo '[READY] Dreamcast available at /library/dreamcast'
 }
 
+xbox_audit() {
+  mount_ready || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.xbox_sync --mount-root "$MOUNT" || return 1
+  if sudo grep -q '^RETRODB_THEGAMESDB_API_KEY=.' /etc/retrodb/retrodb.env; then
+    sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+      -m retrodb.providers.thegamesdb --platform xbox --env-file /etc/retrodb/retrodb.env --limit 30 || echo '[WARN] Xbox metadata refresh failed; local catalogue retained.'
+  else
+    echo '[INFO] TheGamesDB key not configured; cover lookup skipped.'
+  fi
+  echo '[READY] Xbox available at /library/xbox'
+}
+
 xbox_import() {
   local root="$MOUNT/roms/microsoft/xbox"
   local rwroot="$PILOT_ROOT/roms/microsoft/xbox"
@@ -1221,6 +1235,7 @@ xbox_import() {
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
   ( umask 077; sudo python3 "$HERE/xbox_import.py" apply --root "$rwroot" --confirm "IMPORT XBOX" ) || rc=$?
   sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
+  xbox_audit || return 1
   (( rc == 0 )) || { echo '[STOP] Review Xbox import summary before retrying.'; return "$rc"; }
 }
 
@@ -1584,6 +1599,7 @@ case "${1:-menu}" in
   patches) patch_download ;;
   patch-apply) patch_apply ;;
   status) header ;;
+  xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
   *) echo 'Usage: bash server/manager.sh [menu|audit|export|patches|patch-apply|status]' >&2; exit 2 ;;
 esac
