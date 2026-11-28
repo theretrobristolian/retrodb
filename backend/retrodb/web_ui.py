@@ -836,7 +836,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
 
 @router.get("/consoles/{slug}", response_class=HTMLResponse)
 def console_profile(slug: str, request: Request, db: Session = Depends(get_session),
-                    tab: str = Query("overview", pattern="^(overview|games|guides)$"),
+                    tab: str = Query("overview", pattern="^(overview|games|guides|modifications)$"),
                     region: str = Query("uk", pattern="^(uk|us|jp)$")):
     """Console landing page; games remain accessible through the existing library."""
     platform=db.scalar(select(Platform).where(Platform.slug==slug))
@@ -858,7 +858,7 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
     tabs=''.join(f'<a class="pill" style="margin-right:9px;'+
                  ('background:#426da5;color:white;' if tab==key else '')+
                  f'" href="/consoles/{quote(slug)}?tab={key}&region={region}">{label}</a>'
-                 for key,label in (("overview","Overview"),("games","Games"),("guides","Guides")))
+                 for key,label in (("overview","Overview"),("games","Games"),("guides","Guides")) + ((("modifications","Modifications"),) if profile.get("modifications") else ()))
     region_nav=' '.join(
         f'<a class="pill" style="{("background:#426da5;color:white;" if key==region else "")}" href="/consoles/{quote(slug)}?tab={tab}&region={key}">{label}</a>'
         for key,label in (("uk","UK / Europe"),("us","North America"),("jp","Japan")))
@@ -872,6 +872,20 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
             verified = sum(ra_supported(i, slug) for i in active)
             registered = sum(bool(i.ra_game_id and i.ra_match_status == "matched") for i in active)
             body += '<div class="grid">' + field("Verified achievements", verified) + field("Registered RA hashes", registered) + field("No exact RA match", len(active)-registered) + '</div>'
+    elif tab=="modifications":
+        mods = profile.get("modifications", [])
+        body = '<h2>Modifications and upgrades</h2><p class="muted">Reference catalogue, not installation instructions. Verify your hardware revision, firmware compatibility and recovery options before making changes.</p>'
+        for category in dict.fromkeys(m["category"] for m in mods):
+            body += f'<h2>{escape(category)}</h2><div class="grid">'
+            for mod in mods:
+                if mod["category"] != category:
+                    continue
+                body += (f'<div class="card"><div class="eyebrow">{escape(mod["difficulty"])}</div>'
+                         f'<h3>{escape(mod["title"])}</h3><p>{escape(mod["description"])}</p>'
+                         f'<a href="{escape(mod["url"], quote=True)}" target="_blank" rel="noopener noreferrer">Documentation ↗</a></div>')
+            body += "</div>"
+        if not mods:
+            body += '<p class="muted">No modification reference available yet.</p>'
     elif tab=="guides":
         guides=profile.get("guides",[])
         body='<h2>Console guides</h2><div class="grid">'+''.join(
@@ -882,6 +896,8 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
                ("Media",profile.get("media")),("Video outputs",profile.get("video")),
                ("Audio outputs",profile.get("audio")),("Controllers & ports",profile.get("ports")),
                ("Storage",profile.get("storage")))
+        if profile.get("gpu"):
+            specs = specs[:1] + (("Graphics processor", profile["gpu"]),) + specs[1:]
         body=f"""<div class="grid">
 {field("Release · "+region.upper(),release)}
 {field("Generation",profile.get("generation") or platform.generation)}
@@ -894,7 +910,11 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
 <div class="card"><div class="eyebrow">Successor</div><p>{console_link(profile.get("successor"))}</p></div></div>
 <h2>History and revisions</h2><p>{escape(profile.get("revisions","Research in progress."))}</p>
 <h2>Common accessories</h2><p>{escape(profile.get("accessories","Research in progress."))}</p>
-<p class="muted">Curated starting data; exact launch prices, sales, discontinued dates, verified model specifications and imagery will be added with source attribution.</p>"""
+<p class="muted">Curated starting data; exact launch prices, sales, discontinued dates and imagery may be added later.</p>"""
+        if profile.get("sources"):
+            body += '<h2>Reference sources</h2><div class="card">' + " · ".join(f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">{escape(label)}</a>' for label,url in profile["sources"]) + "</div>"
+        if profile.get("modifications"):
+            body += f'<h2>Modifications and upgrades</h2><div class="card"><p>{len(profile["modifications"])} reference entries covering hardware, firmware and software.</p><a href="/consoles/{quote(slug)}?tab=modifications&amp;region={region}">Browse modifications and upgrades →</a></div>'
     from retrodb.session_auth import user_from_cookie, COOKIE
     guest = user_from_cookie(request.cookies.get(COOKIE, "")) == "__retrodb_guest__"
     return page(platform.name,heading+body,guest=guest)
