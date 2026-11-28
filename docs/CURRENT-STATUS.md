@@ -1,13 +1,26 @@
 # RetroDB — current project status
 
-Updated: 26 October 2026. **This page takes precedence over dated development notes elsewhere in the repository.** Deployment-specific configuration on the actual Debian VM must still be checked before changing a running service.
+Updated: 28 November 2026. **This page takes precedence over dated development notes elsewhere in the repository.** Deployment-specific configuration on the actual Debian VM must still be checked before changing a running service.
+
+## November 2026 library and installer updates
+
+- **Sega 32X:** normal audit and preview-first ZIP naming; concise title/region names, preserved prototype/hack/revision qualifiers and exact-hash region checks where available. Renaming does not alter the inner ROM.
+- **Nintendo Wii:** GameTDB exact disc-ID title cache; loose ISO/WBFS import into disc-ID folders, collision checks and no image rewriting. Existing folder names can be corrected while retaining disc IDs. RetroAchievements title candidates are not proof of an exact disc hash.
+- **Sega Mega CD:** preview-first BIN/CUE tidy and compatible track merging; verifies track bytes, layout and RA hash before publishing; retains original directories under OLD_ names. Unsupported layouts remain for review.
+- **Microsoft Xbox (experimental):** incoming ZIP/7z files live directly in `roms/microsoft/xbox`. Rename games → Microsoft Xbox previews archive imports; apply currently processes one archive, builds an unsplit XISO and checks a round-trip file manifest plus NAS copy SHA-256. Successful archives move to `z-done`; independently detected archive errors move to `z-error`. Both are outside root-only archive discovery. No permanent extracted copy is intended. Filename-based naming only for now; title/region metadata, updater removal, XBE patching, extracted-folder imports, Xbox web catalogue and GOD generation remain outstanding. End-to-end testing on the VM is pending.
+
+### Xbox tool provisioning and future Ansible migration
+
+Both `server/build.sh` and `server/deploy.sh` invoke `server/install-xbox-tools.sh`. It checks for 7z/7zz and extract-xiso, installs missing archive support through APT (7zip preferred, p7zip-full fallback), and builds missing extract-xiso from pinned XboxDev revision `3f5b62cfe68f000b0e3c8a30104973f3a297948e` into `/usr/local/bin`. Existing executables are reused; this is not an automatic upgrade mechanism. The build check mode reports missing tools without changing the host. Internet access is required on first installation.
+
+**Ansible migration TODO:** move base APT packages, pinned tool builds/checksums and version tracking, service account/directories, PostgreSQL setup, configuration permissions, systemd units, migrations and health checks into idempotent roles. Preserve the existing read-only NAS audit and explicitly confirmed temporary writable mount boundaries. Keep credentials outside the repository. Add clean-install and repeat-run tests before replacing shell installers.
 
 ## Recent PS1/PS2 management improvements (26 October 2026)
 
 - Interactive `retrodb` menu supports one-at-a-time RetroAchievements patch selection. PS1 verified CUE/BIN results can be deployed to RetroNAS after explicit confirmation, using a temporary RW mount, `OLD_` checksum-verified backups and a deployment journal; ordinary auditing retains its read-only mount. PS2's earlier network deployment code has not yet been integrated into the current one-game menu path.
 - PS1 CUE/BIN paired rename previews use internal disc serials, GameDB titles, collision checks and recovery journals. The explicitly reviewed Metal Gear Solid Disc 1 filename serial correction is supported; ambiguous disc identities remain blocked.
 - Friendly PS1 web labels preserve known `(Disc N)` suffixes; reviewed disc mappings include four Geppy-X discs. Revision suffixes are suppressed from display titles. This is not yet a comprehensive multi-disc catalogue.
-- These latest code changes have been committed on `feature/ps1-cue-audit`; they should be validated on the VM before merging or tagging a release.
+- These notes describe the October development milestone; use the current main branch for deployment.
 
 ## Patch source checksum caching (26 October 2026)
 
@@ -34,7 +47,7 @@ Stage 7's terminal output reports **digest cache hits and new reads**, and disti
 
 ## Main development and deploy workflow
 
-The intended release branch is **main**. Active PS1 auditing, patching and naming development is currently on **`feature/ps1-cue-audit`**; do not switch to `main` before pulling changes from that branch. Older xeRAbora feature branches are separate. For an ordinary RetroDB web/backend update:
+The maintained deployment branch is **main**. Older feature branches and xeRAbora development are separate. For an ordinary RetroDB web/backend update:
 
 ```bash
 cd ~/retrodb
