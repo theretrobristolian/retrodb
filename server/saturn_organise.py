@@ -494,6 +494,63 @@ def scan(root,hasher,lookup,index,rename_from_dat=True,cache=None):
             entries.append((p,[],"",row))
     return reconcile(entries,lookup)
 
+def rename_verified_single(root,cue,blocks,text,row,hasher,journal,index):
+    """Move an already merged verified BIN, retaining the original CUE.
+    Stage on the same filesystem; never copy or overwrite a BIN.
+    """
+    title=row["target"]
+    dst=root/title
+    source=blocks[0]["path"]
+    if dst.exists() or dst.is_symlink() or cue.parent.parent!=root:
+        return False
+    if set(cue.parent.iterdir())!={cue,source}:
+        return False
+    # Recheck full track contents on the writable mount before moving.
+    if exact_dat(blocks,index)!=row["redump_release"]:
+        raise ValueError("Redump identity changed before rename")
+    token=uuid.uuid4().hex
+    stage=root/(".saturn-stage-"+token)
+    backup=root/"z-originals"/token
+    newbin=stage/(title+".bin")
+    newcue=stage/(title+".cue")
+    original_cue=cue.read_bytes()
+    record(journal,dict(state="rename_planned",source=[str(cue.relative_to(root)),str(source.relative_to(root))],
+                        target=title,stage=stage.name,backup=str(backup.relative_to(root))))
+    stage.mkdir()
+    try:
+        backup.mkdir(parents=True)
+        with (backup/cue.name).open("xb") as f:
+            f.write(original_cue); f.flush(); os.fsync(f.fileno())
+        with newcue.open("xb") as f:
+            f.write(text.encode("utf-8")); f.flush(); os.fsync(f.fileno())
+        move_new(source,newbin)
+        record(journal,dict(state="rename_bin_moved",stage=stage.name,target=title))
+        _,out=parse(newcue)
+        if out[0]["tracks"]!=blocks[0]["tracks"] or ra_hash(newcue,hasher)!=row["ra_hash"]:
+            raise ValueError("Track layout or RA hash changed")
+        if exact_dat(out,index)!=row["redump_release"]:
+            raise ValueError("Redump verification failed after move")
+        move_new(stage,dst)
+        record(journal,dict(state="rename_published",target=title,backup=str(backup.relative_to(root))))
+        cue.unlink()
+        record(journal,dict(state="done",target=title,backup=str(backup.relative_to(root)),operation="rename_only"))
+    except BaseException:
+        # Never delete a staged BIN. Restore only when the destination
+        # has not been published; otherwise preserve both paths for review.
+        if stage.exists():
+            if newbin.exists() and not source.exists():
+                move_new(newbin,source)
+            if not newbin.exists():
+                newcue.unlink(missing_ok=True)
+                stage.rmdir()
+        record(journal,dict(state="rename_interrupted",target=title,stage=stage.name,backup=str(backup.relative_to(root))))
+        raise
+    try: cue.parent.rmdir()
+    except OSError: pass
+    print("[DONE] Rename only:",title,"| BIN moved; original CUE retained",flush=True)
+    return True
+
+
 def apply(root,cue,blocks,text,row,hasher,journal):
     title=row["target"]; dst=root/title
     token=uuid.uuid4().hex
@@ -594,7 +651,7 @@ def main():
     if a.redump_dat and not index:
         p.error("Redump DAT contains no usable ordered BIN track hashes")
     cache=None
-    if index and a.mode=="audit":
+    if index and a.mode in ("audit","preview"):
         a.checksum_cache.parent.mkdir(parents=True,exist_ok=True)
         cache=sqlite3.connect(a.checksum_cache,timeout=30)
         cache.execute("CREATE TABLE IF NOT EXISTS tracks (key TEXT PRIMARY KEY, parts TEXT NOT NULL)")
@@ -625,7 +682,11 @@ def main():
         done = skipped = 0
         for cue,blocks,text,row in entries:
             if row["status"]=="TIDY_CANDIDATE":
-                if apply(a.root,cue,blocks,text,row,a.hasher,a.journal):
+                if (len(blocks)==1 and blocks[0]["path"].suffix.lower()==".bin"
+                    and row["redump_status"]=="VERIFIED_TRACKS"
+                    and rename_verified_single(a.root,cue,blocks,text,row,a.hasher,a.journal,index)):
+                    done += 1
+                elif apply(a.root,cue,blocks,text,row,a.hasher,a.journal):
                     done += 1
                 else:
                     skipped += 1
