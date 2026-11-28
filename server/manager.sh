@@ -1355,7 +1355,7 @@ saturn_audit() {
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
     -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-saturn --audit "$staged" || echo '[WARNING] Release metadata unavailable; using cached descriptions.'
-  saturn_scan "$root" audit --output "$report" --actions "$actions" || return 1
+  saturn_scan "$root" audit --enrich-only "$report" --output "$report" --actions "$actions" || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" "$actions" || return 1
   chmod 0600 "$report" "$actions"
   echo "[READY] $actions"
