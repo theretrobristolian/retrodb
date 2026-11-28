@@ -104,6 +104,8 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
             item.ra_match_status = ("matched" if item.ra_game_id else
                                     "review" if status in ("AMBIGUOUS", "HASH_ERROR", "NOT_CHECKED") else "unmatched")
             detail = ("Saturn product number: " + row["serial"] + "; " if row.get("serial") else "") + (row.get("reason") or "")
+            if row.get("redump_status"):
+                detail = "Redump: " + row["redump_status"] + "; " + detail
             if row.get("header_region"):
                 detail += "; Saturn region codes: " + row["header_region"]
             if row.get("naming_source"):
