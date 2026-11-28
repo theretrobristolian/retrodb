@@ -1207,7 +1207,7 @@ xbox_import() {
     return 0
   fi
   (( rc == 0 )) || return "$rc"
-  read -rp 'Type IMPORT XBOX to convert one archive to XISO (original retained): ' answer
+  read -rp 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
   [[ "$answer" == "IMPORT XBOX" ]] || { echo 'Cancelled; no changes made.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1221,7 +1221,7 @@ xbox_import() {
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
   ( umask 077; sudo python3 "$HERE/xbox_import.py" apply --root "$rwroot" --confirm "IMPORT XBOX" ) || rc=$?
   sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
-  (( rc == 0 )) || { echo '[STOP] Inspect journal before retrying.'; return "$rc"; }
+  (( rc == 0 )) || { echo '[STOP] Review Xbox import summary before retrying.'; return "$rc"; }
 }
 
 gamecube_rename() {
@@ -1531,7 +1531,7 @@ menu() {
     echo
     echo '  1) Audit games       - Check RA support and export reports'
     echo '  2) Patch PS1 / PS2   - Patch one game; deploy PS1 with OLD_ backup'
-    echo '  3) Rename games      - PS1 / PS2 / PS3 / Sega 32X / Wii / Mega CD / Dreamcast / GameCube'
+    echo '  3) Rename games      - PS1 / PS2 / PS3 / Sega 32X / Wii / Mega CD / Dreamcast / GameCube / Xbox'
     echo
     echo '  4) More options           - Exports, downloads and diagnostics'
     echo '  5) Permissions            - Manage website server-control access'
@@ -1555,7 +1555,7 @@ menu() {
         echo '  6) Sega Mega CD - Merge BIN tracks and tidy CUE names (retain originals)'
         echo '  7) Sega Dreamcast - Organise CHD/GDI releases (preview first)'
         echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
-        echo '  9) Microsoft Xbox - Import one archive to XISO (preview first)'
+        echo '  9) Microsoft Xbox - Import archives to XISO (preview first)'
         read -rp 'Platform: ' platform_choice
         case "$platform_choice" in
           1) run ps1_rename_all ;;
