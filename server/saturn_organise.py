@@ -89,7 +89,7 @@ from xbox_import import move_new
 FIELDS = ("title","folder","filename","tracks","files","size_bytes","serial","status",
           "ra_hash","ra_game_id","ra_title","ra_status","reason","collection_status",
           "candidate_ra_id","local_alternative","target","naming_source","header_region",
-          "candidate_ra_title","ra_game_url","recommended_action","registered_hashes")
+          "candidate_ra_title","ra_game_url","recommended_action","registered_hashes","release_type","recommended_release","recommended_region")
 def excluded(name):
     return name.startswith((".", "OLD_", "NEW_")) or name.casefold() in {"z-done","z-error","z-originals","zother"}
 
@@ -230,6 +230,14 @@ def cue_layout(cue,blocks,title):
         else: output.append(line)
     return "\n".join(output)+"\n"
 
+ALIASES = {
+    "exhumed":"powerslave", "denn ousenki": "virtualoncybertroopers",
+    "denn ousenkivirtualoncybertroopers":"virtualoncybertroopers",
+    "dennousenkivirtualoncybertroopers":"virtualoncybertroopers",
+    "blazingheroes":"mystariatherealmsoflore", "blammachinehead":"machinehead",
+    "firestormthunderhawk2":"thunderstrike2",
+    "athletekings":"decathlete",
+}
 def identity(title):
     # Remove only recognised release metadata; never erase disc/edition identity.
     title = re.sub(r"\s*\((?:USA|Europe|Japan|UK|Brazil|Australia|Asia|World|Korea|France|Germany|Spain|Italy|Canada|En|Fr|De|Es|It|Ja|Sv)(?:,\s*(?:USA|Europe|Japan|UK|Brazil|Australia|Asia|World|Korea|France|Germany|Spain|Italy|Canada|En|Fr|De|Es|It|Ja|Sv))*\)", "", title, flags=re.I)
@@ -241,7 +249,8 @@ def identity(title):
     variant = {"I":"1","II":"2","III":"3","IV":"4","V":"5"}.get(variant,variant)
     if disc:
         title = title[:disc.start()] + title[disc.end():]
-    return re.sub(r"[^a-z0-9]", "", title.casefold()), variant
+    key = re.sub(r"[^a-z0-9]", "", title.casefold())
+    return ALIASES.get(key,key), variant
 
 
 def reconcile(entries, lookup):
@@ -262,6 +271,13 @@ def reconcile(entries, lookup):
             local[identity(row["title"])[0]].add(str(row["ra_game_id"]))
     for _,_,_,row in entries:
         state = row["ra_status"]
+        title = row["title"]
+        row["release_type"] = ("Homebrew" if row.get("naming_source")=="Homebrew ISO/CUE" else
+            "Demo" if re.search(r"^Sega Flash\b|\(Demo\)|^Sega Screams\b",title,re.I) else
+            "Utility" if re.search(r"^Custom Web Browser\b",title,re.I) else
+            "Prototype" if re.search(r"\(Proto(?:type)?[^)]*\)",title,re.I) else
+            "Translation" if re.search(r"\((?:English|Translation|English Translation)\)",title,re.I) else
+            "Unlicensed" if "(Unl)" in title else "Retail")
         row["collection_status"] = state
         if row["status"] == "REVIEW":
             row.update(collection_status="REVIEW", recommended_action="Review image or CUE")
@@ -272,6 +288,9 @@ def reconcile(entries, lookup):
         if state in ("SUPPORTED","NO_SET"):
             row.update(ra_game_url="https://retroachievements.org/game/"+str(row["ra_game_id"]),
                        recommended_action="Keep verified release; no acquisition needed")
+            continue
+        if row["release_type"] in ("Demo","Utility","Prototype"):
+            row.update(collection_status="EXEMPT",recommended_action="Keep non-retail release; no automatic acquisition")
             continue
         if state != "UNMATCHED":
             row.update(collection_status="REVIEW",recommended_action="Investigate hash or identity")
@@ -310,6 +329,50 @@ def reconcile(entries, lookup):
             row.update(collection_status="TITLE_NO_SET",recommended_action="No achievement set; no replacement needed for RA",
                        reason="Unique title candidate, but no achievement set")
     return entries
+
+
+def enrich_actions(rows, hashes_dir):
+    for row in rows:
+        if row["collection_status"]!="ALTERNATIVE_REQUIRED":
+            continue
+        ident=str(row["candidate_ra_id"])
+        if not ident.isdecimal():
+            continue
+        try:
+            records=json.loads((hashes_dir/f"{ident}.json").read_text())
+        except (OSError,ValueError):
+            continue
+        if not isinstance(records,list):
+            continue
+        names=set()
+        for item in records:
+            if not isinstance(item,dict):
+                continue
+            label=str(item.get("Name") or item.get("Description") or item.get("Title") or "").strip()
+            h=str(item.get("MD5") or item.get("Hash") or "").lower()
+            if h and h not in row["registered_hashes"].lower().split("; "):
+                continue
+            if label:
+                names.add(label)
+        row["recommended_release"]="; ".join(sorted(names))
+        row["recommended_region"]=", ".join(sorted({region for n in names for region in re.findall(r"\b(?:USA|Europe|Japan|World|Brazil|Australia|Asia|UK)\b",n,re.I)}))
+
+
+def write_actions(path,rows):
+    fields=("collection_status","candidate_ra_id","candidate_ra_title","title","recommended_release","recommended_region","ra_game_url","recommended_action","registered_hashes","reason")
+    grouped={}
+    for row in rows:
+        if row["collection_status"] not in ("ALTERNATIVE_REQUIRED","REVIEW"):
+            continue
+        key=(row["candidate_ra_id"],identity(row["title"])[1]) if row["collection_status"]=="ALTERNATIVE_REQUIRED" else ("review",row["folder"],row["filename"])
+        if key in grouped:
+            grouped[key]["title"] += "; "+row["title"]
+        else:
+            grouped[key]=dict(row)
+    with path.open("w",newline="",encoding="utf-8") as f:
+        w=csv.DictWriter(f,fields,extrasaction="ignore")
+        w.writeheader()
+        w.writerows(sorted(grouped.values(),key=lambda r:(r["collection_status"],r["title"].casefold())))
 
 
 def scan(root,hasher,lookup,index):
@@ -432,6 +495,8 @@ def main():
     p.add_argument("--ra-catalogue",type=Path)
     p.add_argument("--redump-dat",type=Path)
     p.add_argument("--output",type=Path)
+    p.add_argument("--actions",type=Path)
+    p.add_argument("--hashes-dir",type=Path,default=Path("/var/cache/retrodb/providers/retroachievements/games"))
     p.add_argument("--journal",type=Path)
     p.add_argument("--confirm")
     a=p.parse_args()
@@ -450,6 +515,10 @@ def main():
     print("[SATURN]",len(entries),"records |",dict(Counter(r["status"] for _,_,_,r in entries)))
     print("[RA]",dict(Counter(r["ra_status"] for _,_,_,r in entries)))
     print("[COLLECTION]",dict(Counter(r["collection_status"] for _,_,_,r in entries)))
+    rows=[r for _,_,_,r in entries]
+    enrich_actions(rows,a.hashes_dir)
+    if a.actions:
+        write_actions(a.actions,rows)
     if a.output:
         with a.output.open("w",newline="",encoding="utf-8") as f:
             w=csv.DictWriter(f,FIELDS);w.writeheader();w.writerows(r for _,_,_,r in entries)
