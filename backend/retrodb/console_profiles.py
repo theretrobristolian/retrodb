@@ -359,3 +359,43 @@ PROFILES["saturn"] = {
         }
     ]
 }
+
+PROFILES["atomiswave"] = {
+    "uk": "2003 (arcade rollout; exact UK date not established)",
+    "jp": "2003",
+    "us": "2003 (arcade rollout)",
+    "generation": "Dreamcast-era arcade hardware",
+    "predecessor": "",
+    "successor": "",
+    "overview": "Sammy cartridge-based arcade platform derived from Sega Dreamcast technology. Interchangeable game cartridges and JAMMA cabinet integration made it a flexible alternative to dedicated arcade boards.",
+    "media": "Solid-state ROM cartridges; MAME-style ZIP sets for Flycast emulation",
+    "cpu": "Hitachi SH-4 32-bit RISC, 200 MHz",
+    "gpu": "PowerVR2 graphics architecture",
+    "memory": "16 MiB main RAM, 8 MiB video RAM, 2 MiB sound RAM (Dreamcast-class configuration)",
+    "video": "15 kHz and 31 kHz arcade RGB output; display mode depends on cabinet and board settings",
+    "audio": "Yamaha AICA sound processor, 64 sound channels",
+    "ports": "JAMMA cabinet interface, cartridge connector, expansion interfaces for game-specific I/O",
+    "storage": "ROM cartridges and board nonvolatile settings; AW-card/network features on selected games",
+    "revisions": "Standard Atomiswave motherboard and interchangeable cartridge releases; distinguish original board/cartridge combinations from unofficial conversions.",
+    "accessories": "JAMMA cabinets, joystick/button controls, lightgun and steering controls with appropriate game-specific I/O; AW-Net accessories for supported titles.",
+    "guides": [
+        "Keep MAME/Flycast ZIP short names unchanged",
+        "Use the Atomiswave BIOS awbios.zip in the emulator's required BIOS location",
+        "Check game-specific controls and video settings before testing on hardware",
+        "ROM checksum match is not a guarantee of emulator compatibility"
+    ],
+    "sources": [
+        [
+            "MAME Atomiswave driver",
+            "https://github.com/mamedev/mame/blob/master/src/mame/sega/dc_atomiswave.cpp"
+        ],
+        [
+            "Flycast documentation",
+            "https://docs.libretro.com/library/flycast/"
+        ],
+        [
+            "Atomiswave hardware archive",
+            "https://atomiswave.info/hardware/"
+        ]
+    ]
+}
