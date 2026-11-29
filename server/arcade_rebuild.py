@@ -41,9 +41,14 @@ def read_dat(path):
     if not sets: raise ValueError("No sets found in DAT")
     return sets
 
-def inventory(root):
+def inventory(root, extra=()):
     pool=defaultdict(list); archives={}; errors=[]
-    for path in sorted(root.iterdir()):
+    paths = [(p, True) for p in sorted(root.iterdir())]
+    for directory in extra:
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError("Unsafe additional source: "+str(directory))
+        paths.extend((p,False) for p in sorted(directory.iterdir()))
+    for path, primary in paths:
         if path.is_symlink() or not path.is_file() or path.suffix.lower()!=".zip" or path.name.startswith((".","OLD_","NEW_")): continue
         try:
             st=path.stat()
@@ -59,7 +64,7 @@ def inventory(root):
                     entries.append((m.file_size,f"{m.CRC:08x}",h.hexdigest(),m.filename))
             after=path.stat()
             if (st.st_size,st.st_mtime_ns,st.st_ino)!=(after.st_size,after.st_mtime_ns,after.st_ino): raise ValueError("ZIP changed during scan")
-            archives[path.stem]=(path,entries)
+            if primary: archives[path.stem]=(path,entries)
             for size,crc,h,n in entries: pool[size,crc].append((path,n,h))
             print("[SOURCE]",path.name,len(entries),"verified readable members",flush=True)
         except (OSError,ValueError,zipfile.BadZipFile,RuntimeError,NotImplementedError) as exc:
@@ -106,6 +111,7 @@ def main():
     p.add_argument("--dat",type=Path,required=True)
     p.add_argument("--report",type=Path,required=True)
     p.add_argument("--output",type=Path)
+    p.add_argument("--source",type=Path,action="append",default=[])
     p.add_argument("--apply",action="store_true")
     a=p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink(): p.error("Invalid source directory")
@@ -113,7 +119,7 @@ def main():
     sets=read_dat(a.dat)
     ref=sha256(a.dat)
     print("[DAT]",a.dat,ref,len(sets),"sets")
-    pool,archives,errors=inventory(a.root)
+    pool,archives,errors=inventory(a.root,a.source)
     rows=[]; plans={}
     # Evaluate every target set, not only old filenames. Recover renamed legacy
     # sets using content; do not infer equivalence from titles.
@@ -125,7 +131,7 @@ def main():
             plans[name]=selected
         rows.append(dict(romset=name,title=game["title"],parent=game["parent"],status=state,
                          existing="YES" if name in archives else "NO",
-                         source_archives="; ".join(sorted({x[0].name for x in selected.values()})),
+                         source_archives="; ".join(sorted({str(x[0]) for x in selected.values()})),
                          missing="; ".join(missing),reference_sha256=ref))
     # Require explicitly named parent/device archives to be rebuildable too.
     # Conservative: even non-merged sets keep named dependencies available.
@@ -148,6 +154,38 @@ def main():
     with a.report.open("w",newline="",encoding="utf-8") as f:
         w=csv.DictWriter(f,fields);w.writeheader();w.writerows(rows)
     print(f"[PLAN] {len(plans)} rebuildable target sets; {sum(r['status']=='MISSING' for r in rows)} incomplete; {len(errors)} unreadable archives")
+    # Report each genuinely absent checksum once, independently of parent blocks.
+    gaps={}
+    for name,game in sorted(sets.items()):
+        for n,size,crc,h in game["roms"]:
+            candidates=[x for x in pool.get((size,crc),[]) if not h or x[2]==h]
+            if len({x[2] for x in candidates})==1:
+                continue
+            key=(size,crc,h)
+            entry=gaps.setdefault(key,{"names":set(),"sets":set(),"existing_sets":set(),"reason":"AMBIGUOUS_CRC" if candidates else "MISSING"})
+            entry["names"].add(n)
+            entry["sets"].add(name)
+            if name in archives: entry["existing_sets"].add(name)
+    missing_path=a.report.with_name(a.report.stem+"-Missing-ROMs.csv")
+    with missing_path.open("w",newline="",encoding="utf-8") as f:
+        w=csv.writer(f)
+        w.writerow(("rom_names","size_bytes","crc32","sha1","reason","affected_count","existing_count","affected_sets","existing_sets"))
+        for (size,crc,h),v in sorted(gaps.items(),key=lambda x:(-len(x[1]["existing_sets"]),-len(x[1]["sets"]),x[0])):
+            w.writerow(("; ".join(sorted(v["names"])),size,crc,h,v["reason"],len(v["sets"]),len(v["existing_sets"]),"; ".join(sorted(v["sets"])),"; ".join(sorted(v["existing_sets"]))))
+    used=set()
+    for name,sel in plans.items():
+        req=requirements(name,sets)
+        for n,(_,_,h) in sel.items():
+            used.add((req[n][1],req[n][2],h))
+    coverage=a.report.with_name(a.report.stem+"-Preservation.csv")
+    with coverage.open("w",newline="",encoding="utf-8") as f:
+        w=csv.writer(f)
+        w.writerow(("source_archive","member","size_bytes","crc32","sha1","included_in_rebuild","disposition"))
+        for (size,crc),members in sorted(pool.items()):
+            for p,m,h in members:
+                w.writerow((str(p),m,size,crc,h,"YES" if (size,crc,h) in used else "NO","SOURCE_RETAINED"))
+    print("[READY]",missing_path,"|",len(gaps),"unique missing or ambiguous checksums")
+    print("[READY]",coverage,"| all sources retained")
     if not a.apply: return
     if not plans: p.error("No verified rebuild targets")
     if errors: p.error("Source read errors; refusing publication")
