@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
@@ -167,6 +167,8 @@ PS3_SERIAL_RE = re.compile(r"(?<![A-Z0-9])((?:BL|BC)[A-Z]{2})[-_ .]?(\d{5})(?![A
 SERIAL_RE = re.compile(r"(SLUS|SLES|SCES|SCUS|SLPS|SLPM|SCAJ|SCPS|SLKA|SCKA|SCED|SCZS)[_. -]*([0-9]{3})[. -]*([0-9]{2})", re.I)
 
 def disc_id(item: LibraryItem) -> str:
+    if item.relative_path.startswith("roms/sony/playstationvita/app/"):
+        return item.filename.upper()
     if any("/roms/sega/"+system+"/" in "/"+item.relative_path for system in ("atomiswave","model2","model3")):
         return PurePosixPath(item.filename).stem
     if "/roms/microsoft/xbox/" in "/" + item.relative_path:
@@ -283,6 +285,10 @@ def sega32x_ra_label(item: LibraryItem, supported: bool) -> str:
 
 def disc_region(serial: str, platform_slug: str | None) -> tuple[str, str]:
     """Conservative region hints from filename/disc ID, not verified provenance."""
+    if platform_slug == "playstation-vita":
+        from retrodb.vita_sync import region
+        label = region(serial)
+        return {"North America":"🇺🇸","Europe":"🇪🇺","Japan":"🇯🇵","Asia":"🌏"}.get(label,"🌐"), label + " (title ID prefix)"
     if platform_slug == "wii" and len(serial) == 6:
         hints = {"E": ("🇺🇸", "USA"), "P": ("🇪🇺", "Europe"),
                  "J": ("🇯🇵", "Japan"), "K": ("🇰🇷", "Korea"),
@@ -722,7 +728,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     alphabet = ' '.join(f'<a class="pill" href="{escape(link(letter=c,page=1), quote=True)}">{c}</a>' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
     xbox_only = slug == "xbox"
     ps3_only = slug == "playstation-3"
-    no_ra = ps3_only or xbox_only or slug in ("atomiswave","model2","model3")
+    no_ra = ps3_only or xbox_only or slug in ("atomiswave","model2","model3","playstation-vita")
     sega32_only = slug == "sega-32x"
     dreamcast_only = slug == "dreamcast"
     gamecube_only = slug == "gamecube"
@@ -790,8 +796,10 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
                     if regions:
                         region_flag = " ".join(x[0] for x in regions)
                         region_label = ", ".join(x[1] for x in regions) + " (XBE permitted regions; not release region)"
+        if item_slug(item) == "playstation-vita":
+            ra_cell = "N/A"
         flycast_cell = '<td data-column="flycast"><span class="muted" title="Flycast online image eligibility has not been verified">Not tested</span></td>' if dreamcast_only else ''
-        thumbnail = ""
+        thumbnail = (f'<img src="/art/vita/{item.id}/icon" alt="" loading="lazy" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:8px" onerror="this.hidden=true">' if item_slug(item) == "playstation-vita" else "")
         rows.append(f"""<tr><td data-column="title"><a href="/game/{item.id}">{thumbnail}{escape(name(item, item_slug(item)))}</a></td>
 <td data-column="disc">{disc_cell}</td>
 <td data-column="region"><span class="region-icon" role="img" aria-label="{escape(region_label,quote=True)}" title="{escape(region_label,quote=True)}">{region_flag}</span></td>
@@ -1041,6 +1049,13 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
             return ""
         return f"<p class='detail-field'><span class='label'>{escape(k)}</span><br>{escape(str(v))}</p>"
     slug = platform.slug if platform else ""
+    vita_meta = {}
+    if slug == "playstation-vita":
+        try:
+            from retrodb.vita_sync import CACHE
+            vita_meta = json.loads(CACHE.read_text(encoding="utf-8")).get(str(item.id), {})
+        except (OSError, ValueError):
+            pass
     local_hash = (item.ra_hash or "").strip().lower()
     hash_panel = ""
     if slug in ("playstation", "playstation-2", "playstation-portable", "sega-32x", "sg1000", "megacd", "saturn", "dreamcast", "gamecube", "wii"):
@@ -1087,7 +1102,10 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                    'alt="RetroAchievements game icon" loading="lazy">' if icon_url else '')
     # Choose only one cover, with RA preferred and PSBBN on load failure.
     # The fallback is never displayed alongside the preferred artwork.
-    if platform and platform.slug == "wii" and disc_id(item):
+    if slug == "playstation-vita":
+        header_icon = f'<img class="game-ra-icon" src="/art/vita/{item.id}/icon" alt="Vita application icon" onerror="this.hidden=true">'
+        artwork = f'<img class="game-cover" src="/art/vita/{item.id}/background" alt="Original Vita LiveArea artwork" loading="lazy" onerror="this.hidden=true">'
+    elif platform and platform.slug == "wii" and disc_id(item):
         artwork = (f'<img class="game-cover" src="/art/wii/{disc_id(item)}" alt="Wii game cover" loading="lazy" '
                    'onerror="this.hidden=true;this.nextElementSibling.hidden=false">'
                    '<p class="muted" hidden>No GameTDB Wii cover cached yet.</p>')
@@ -1175,7 +1193,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
         extra_info += detail("Genres", ", ".join(extra["genres"][:4]))
     meta_panel = ('<div class="info-pairs">' + release + '</div>') if release else '<p class="muted">No release metadata available yet.</p>'
     online_panel = online_details(online) if online else ""
-    source_label = ("Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; GameTDB titles and covers; RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
+    source_label = ("Embedded Vita PARAM.SFO and local LiveArea artwork" if slug == "playstation-vita" else "Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; GameTDB titles and covers; RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
                     else "MAME XML ROM catalogue and ZIP member checksums" if platform and platform.slug in ("atomiswave","model2","model3") else "Saturn disc headers and RetroAchievements catalogue" if platform and platform.slug == "saturn" else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
                     else "RetroAchievements")
     if extra:
@@ -1203,12 +1221,16 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                 'verified in the catalogue. Re-run the 32X audit to refresh the status.</p>'
                 '</section>'
             )
+    vita_panel = ""
+    if slug == "playstation-vita":
+        vita_panel = "".join(detail(k, v) for k,v in (("Region", disc_region(disc_id(item),slug)[1]), ("Base version", vita_meta.get("version")), ("Update version", vita_meta.get("update_version")), ("DLC folders", vita_meta.get("dlc_count")), ("Required firmware (SFO)", vita_meta.get("firmware")), ("Application category (SFO)", vita_meta.get("category")), ("Layout audit", vita_meta.get("status")), ("Audit issues", vita_meta.get("issues")), ("PS TV compatibility", "Not verified"), ("Vita3K compatibility", "Not verified")))
+        vita_panel += '<p><a href="https://vita3k.org/compatibility.html" target="_blank" rel="noopener noreferrer">Check Vita3K compatibility ↗</a></p>'
     collection_panel = (f'<section class="card"><h2>Your copy</h2>'
                         f'{detail("Console", platform.name if platform else None)}'
-                        f'{detail("Filename", item.filename)}{detail("Format", item.extension.upper())}{hash_panel}'
+                        f'{detail("Filename", item.filename)}{detail("Format", item.extension.upper())}{hash_panel}{vita_panel}'
                         f'{detail("Region", disc_region(item.filename, slug)[1]) if slug == "dreamcast" else ""}'
                         f'{detail("Dump verification", "Structural audit only; full TOSEC / Redump track verification not established") if slug == "dreamcast" else ""}'
-                        f'{detail("Title ID" if platform and platform.slug == "xbox" else "Disc ID", disc_id(item)) if not (platform and platform.slug == "sega-32x") else detail("Release type", sega32x_type(item.filename, item.ra_game_title or ""))}'
+                        f'{detail("Title ID" if platform and platform.slug in ("xbox","playstation-vita") else "Disc ID", disc_id(item)) if not (platform and platform.slug == "sega-32x") else detail("Release type", sega32x_type(item.filename, item.ra_game_title or ""))}'
                         f'{detail("Region", disc_region(disc_id(item), platform.slug)[0] + " " + disc_region(disc_id(item), platform.slug)[1]) if platform and platform.slug in ("playstation-3", "wii") else ""}'
                         f'{detail("RA result", sega32x_ra_label(item, ra_supported(item, "sega-32x"))) if platform and platform.slug == "sega-32x" else ""}'
                         f'{detail("RA result", "Wii disc identified; RA title candidate only — disc hash not verified") if platform and platform.slug == "wii" else ""}'
@@ -1264,3 +1286,27 @@ Web-triggered jobs will require authenticated, permission-scoped background work
 <div class="card"><h2>↻ Refresh compatibility</h2><p class="muted">Refresh RetroAchievements, community DNS and XLink source evidence.</p><span class="pill">Not yet enabled</span></div>
 <div class="card"><h2>↑ Update RetroDB</h2><p class="muted">Review and explicitly approve application updates; never auto-update xeRAbora binaries.</p><span class="pill">Not yet enabled</span></div></div>
 <h2>Project resources</h2><p><a href="https://github.com/theretrobristolian/retrodb" target="_blank" rel="noopener">RetroDB on GitHub ↗</a></p>""")
+
+@router.get("/art/vita/{item_id}/{kind}")
+def vita_art(item_id: int, kind: str, db: Session = Depends(get_session)):
+    from retrodb.vita_sync import ROOT, safe_file
+    item = db.get(LibraryItem, item_id)
+    if not item or item.is_missing or not item.relative_path.startswith((ROOT/"app").as_posix()+"/"):
+        raise HTTPException(404, "Vita artwork unavailable")
+    if kind not in ("icon","background"):
+        raise HTTPException(404, "Vita artwork unavailable")
+    root = Path("/mnt/retrodb-retronas") / ROOT / "app"
+    app = root / item.filename
+    if app.parent != root or app.is_symlink() or not app.is_dir():
+        raise HTTPException(404, "Vita artwork unavailable")
+    candidates = ["sce_sys/icon0.png"] if kind == "icon" else ["sce_sys/livearea/contents/bg.png","sce_sys/pic0.png","sce_sys/icon0.png"]
+    for relative in candidates:
+        path = app / relative
+        try:
+            if safe_file(path, root) and path.stat().st_size <= 8*1024*1024:
+                data = path.read_bytes()
+                if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    return Response(data,media_type="image/png",headers={"X-Content-Type-Options":"nosniff"})
+        except (OSError, ValueError):
+            pass
+    raise HTTPException(404, "Vita artwork unavailable")
