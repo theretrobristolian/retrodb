@@ -1340,6 +1340,31 @@ saturn_scan() {
     --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json "${extra[@]}" "$@"
 }
 
+atomiswave_audit() {
+  local root="$MOUNT/roms/sega/atomiswave"
+  local ref="/var/cache/retrodb/providers/atomiswave/mame.xml"
+  local report="$HOME/retrodb-exports/RetroDB-Sega-Atomiswave.csv"
+  local staged="/var/lib/retrodb/reports/atomiswave-portal-sync.csv" rc=0
+  mount_ready || return 1
+  if ! sudo test -s "$ref"; then
+    echo "[STOP] MAME XML reference missing: $ref"
+    echo "[INFO] Generate it with mame -listxml and install at that path."
+    return 1
+  fi
+  mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
+  ( umask 077; sudo python3 "$HERE/report_atomiswave_audit.py" --root "$root" --xml "$ref" --output "$report" "$@" ) || return 1
+  sudo chown "$(id -un):$(id -gn)" "$report" || return 1
+  chmod 0600 "$report"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.atomiswave_sync --audit "$staged" --mount-root "$MOUNT" || rc=$?
+  sudo rm -f "$staged"
+  (( rc == 0 )) || return "$rc"
+  echo "[READY] $report"
+  echo "[READY] Atomiswave available at /library/atomiswave and /consoles/atomiswave"
+}
+
 saturn_audit() {
   local root="$MOUNT/roms/sega/saturn"
   local report="$HOME/retrodb-exports/RetroDB-Sega-Saturn.csv"
@@ -1763,6 +1788,7 @@ case "${1:-menu}" in
   status) header ;;
   wii-art) wii_art ;;
   saturn-audit) saturn_audit "${@:2}" ;;
+  atomiswave-audit) atomiswave_audit "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
