@@ -1350,6 +1350,11 @@ arcade_rebuild() (
   mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
   root="$MOUNT/roms/sega/$system"
   report="$HOME/retrodb-exports/RetroDB-Sega-$label-Rebuild.csv"
+  local -a sources=()
+  local candidate
+  for candidate in "$MOUNT/roms/sega/model2" "$MOUNT/roms/sega/model3" "$MOUNT/roms/sega/atomiswave" "$root/z-incoming"; do
+    if [[ "$candidate" != "$root" ]] && sudo test -d "$candidate"; then sources+=(--source "$candidate"); fi
+  done
   if [[ "$mode" == "--apply" ]]; then
     read -rp "Type BUILD ARCADE to create a separate verified collection: " answer
     [[ "$answer" == "BUILD ARCADE" ]] || return 0
@@ -1361,11 +1366,14 @@ arcade_rebuild() (
     trap 'exit 130' INT
     trap 'exit 143' TERM
     local output="$PILOT_ROOT/roms/sega/$system/z-recalbox"
-    ( umask 077; sudo python3 "$HERE/arcade_rebuild.py" --root "$root" --dat "$dat" --report "$report" --output "$output" --apply ) || rc=$?
+    ( umask 077; sudo python3 "$HERE/arcade_rebuild.py" --root "$root" --dat "$dat" --report "$report" "${sources[@]}" --output "$output" --apply ) || rc=$?
   else
-    ( umask 077; sudo python3 "$HERE/arcade_rebuild.py" --root "$root" --dat "$dat" --report "$report" ) || rc=$?
+    ( umask 077; sudo python3 "$HERE/arcade_rebuild.py" --root "$root" --dat "$dat" --report "$report" "${sources[@]}" ) || rc=$?
   fi
-  if sudo test -f "$report"; then sudo chown "$(id -un):$(id -gn)" "$report"; chmod 0600 "$report"; echo "[READY] $report"; fi
+  local result
+  for result in "$report" "${report%.csv}-Missing-ROMs.csv" "${report%.csv}-Preservation.csv"; do
+    if sudo test -f "$result"; then sudo chown "$(id -un):$(id -gn)" "$result"; chmod 0600 "$result"; echo "[READY] $result"; fi
+  done
   return "$rc"
 )
 
