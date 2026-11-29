@@ -21,6 +21,20 @@ def title_for(path):
     stem = path.stem.strip()
     if stem.casefold() in ("disc", "disk", "game") and path.suffix.lower() == ".gdi":
         parent = re.sub(r"\s*\[GDI\]$", "", path.parent.name, flags=re.I).strip()
+        # Scene-style translation names: replace separator dots, not version dots.
+        translation = re.fullmatch(r"(.+?)[ .(]+English[ .]+(?:v)?(\d+(?:\.\d+)*)(?:[ .]+(beta))?\)?", parent, re.I)
+        if translation:
+            name, version, beta = translation.groups()
+            name = name.replace(".", " ").strip()
+            name = re.sub(r"\s+", " ", name)
+            name = re.sub(r"\bDe\b", "de", name)
+            name = re.sub(r"\bVer\s+(\d+)", r"Ver. \1", name, flags=re.I)
+            # These are known Japanese-original releases; do not infer region
+            # for other translations solely from their English label.
+            known = {"death crimson 2 - altar of melanito", "samba de amigo ver. 2000", "space channel 5 part 2"}
+            if name.casefold() in known:
+                name = {"death crimson 2 - altar of melanito":"Death Crimson 2 - Altar of Melanito", "samba de amigo ver. 2000":"Samba de Amigo Ver. 2000", "space channel 5 part 2":"Space Channel 5 Part 2"}[name.casefold()]
+                return canonical(name + " (Japan) (English Translation v" + version + (" Beta" if beta else "") + ")")
         if re.search(r"\b(?:patch|region-free)\b", parent, re.I):
             # A region-free patch may alter the header area flags; do not
             # mistake compatibility flags for the original release region.
@@ -41,7 +55,7 @@ def title_for(path):
             tail = re.sub(r"\]\s*\[", "] [", tail)
             return canonical(f"{title.strip()} ({', '.join(dict.fromkeys(mapped))})" + (" " + tail if tail else ""))
     stem = re.sub(r"\s*\[!\]$", "", stem)
-    aliases = {"US":"USA","EU":"Europe","EUR":"Europe","JP":"Japan","JPN":"Japan"}
+    aliases = {"US":"USA","EU":"Europe","EUR":"Europe","PAL":"Europe","JP":"Japan","JPN":"Japan"}
     stem = re.sub(r"\((US|EU|EUR|PAL|JP|JPN)\)", lambda m: "(" + aliases[m[1].upper()] + ")", stem, flags=re.I)
     stem = re.sub(r"\)\(", ") (", stem)
     return canonical(stem)
