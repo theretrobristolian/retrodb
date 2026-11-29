@@ -27,10 +27,10 @@ def title_for(path):
         if all(mapped):
             # Preserve all edition/patch/disc qualifiers and the revision.
             # Remove only the verified-dump marker, not bad-dump or hack tags.
-            tail = re.sub(r"\[!\]", "", tail).strip()
+            tail = re.sub(r"\[(?:!|\d+S)\]", "", tail, flags=re.I).strip()
             tail = re.sub(r"\)\s*\(", ") (", tail)
             tail = re.sub(r"\]\s*\[", "] [", tail)
-            return canonical(f"{title.strip()} ({', '.join(dict.fromkeys(mapped))}) (v{version})" + (" " + tail if tail else ""))
+            return canonical(f"{title.strip()} ({', '.join(dict.fromkeys(mapped))})" + (" " + tail if tail else ""))
     stem = re.sub(r"\s*\[!\]$", "", stem)
     aliases = {"US":"USA","EU":"Europe","EUR":"Europe","JP":"Japan","JPN":"Japan"}
     stem = re.sub(r"\((US|EU|EUR|JP|JPN)\)", lambda m: "(" + aliases[m[1].upper()] + ")", stem, flags=re.I)
