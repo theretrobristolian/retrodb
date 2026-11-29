@@ -17,6 +17,12 @@ REGION = re.compile(r"\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|G
 def canonical(stem):
     """Conservative Redump-style formatting; never invent a region or edition."""
     stem = stem.strip()
+    # Explicit source-region labels take precedence over the unknown fallback.
+    aliases = {"NTSC-U": "USA", "NTSC-J": "Japan", "PAL": "Europe"}
+    stem = re.sub(r"\((NTSC-U|NTSC-J|PAL)\)", lambda m: "(" + aliases[m[1].upper()] + ")", stem, flags=re.I)
+    if REGION.search(stem):
+        stem = re.sub(r"\s*\(Region Unknown\)", "", stem, flags=re.I)
+    stem = re.sub(r"\s*\[Region-Free Light Gun\]", " (Region-Free Light Gun)", stem, flags=re.I)
     # Peripheral requirements are not release identifiers. Remove only
     # explicit TOSEC requirement tags, preserving patches and disc qualifiers.
     stem = re.sub(r"\s*\[req\.\s*(?:keyboard|microphone|mouse)\]", "", stem, flags=re.I).strip()
