@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
@@ -41,34 +42,75 @@ def read_dat(path):
     if not sets: raise ValueError("No sets found in DAT")
     return sets
 
-def inventory(root, extra=()):
+class MemberCache:
+    """Persistent local member hashes; never cache failed or changing ZIPs."""
+    def __init__(self,path,force=False):
+        path.parent.mkdir(parents=True,exist_ok=True)
+        self.db=sqlite3.connect(path,timeout=60)
+        self.db.execute("CREATE TABLE IF NOT EXISTS members_v1 (path TEXT PRIMARY KEY, signature TEXT NOT NULL, entries TEXT NOT NULL)")
+        self.force=force
+        self.hits=0
+        self.reads=0
+
+    @staticmethod
+    def signature(st):
+        return json.dumps([st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns])
+
+    def read(self,path):
+        st=path.stat()
+        sig=self.signature(st)
+        key=str(path.absolute())
+        row=self.db.execute("SELECT entries FROM members_v1 WHERE path=? AND signature=?",(key,sig)).fetchone() if not self.force else None
+        if row:
+            entries=json.loads(row[0])
+            if self.signature(path.stat())!=sig:raise ValueError("ZIP changed during cache lookup")
+            self.hits+=1
+            return entries
+        entries=read_members(path)
+        if self.signature(path.stat())!=sig:raise ValueError("ZIP changed during scan")
+        self.db.execute("INSERT OR REPLACE INTO members_v1 VALUES (?,?,?)",(key,sig,json.dumps(entries)))
+        self.db.commit()
+        self.reads+=1
+        return entries
+
+def read_members(path):
+    entries=[]
+    with zipfile.ZipFile(path) as z:
+        members=[m for m in z.infolist() if not m.is_dir()]
+        if len(members)>4096 or sum(m.file_size for m in members)>4*1024**3:raise ValueError("ZIP inspection limits exceeded")
+        if len({m.filename for m in members})!=len(members):raise ValueError("Duplicate ZIP member")
+        for m in members:
+            with z.open(m) as f:
+                h=hashlib.file_digest(f,"sha1").hexdigest()
+            entries.append((m.file_size,f"{m.CRC:08x}",h,m.filename))
+    return entries
+
+def inventory(root, extra=(), cache=None, needed=None):
     pool=defaultdict(list); archives={}; errors=[]
-    paths = [(p, True) for p in sorted(root.iterdir())]
+    paths = [(p, True) for p in sorted(root.iterdir())] if root is not None else []
     for directory in extra:
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError("Unsafe additional source: "+str(directory))
         paths.extend((p,False) for p in sorted(directory.iterdir()))
+    seen=set()
     for path, primary in paths:
+        if path in seen:continue
+        seen.add(path)
         if path.is_symlink() or not path.is_file() or path.suffix.lower()!=".zip" or path.name.startswith((".","OLD_","NEW_")): continue
         try:
+            # ZIP metadata is only a prefilter, never checksum evidence.
+            if not primary and needed is not None:
+                with zipfile.ZipFile(path) as z:
+                    if not any((m.file_size,f"{m.CRC:08x}") in needed for m in z.infolist() if not m.is_dir()):
+                        continue
             st=path.stat()
-            entries=[]
-            with zipfile.ZipFile(path) as z:
-                members=[m for m in z.infolist() if not m.is_dir()]
-                if len(members)>4096 or sum(m.file_size for m in members)>4*1024**3: raise ValueError("ZIP inspection limits exceeded")
-                if len({m.filename for m in members})!=len(members): raise ValueError("Duplicate ZIP member")
-                for m in members:
-                    h=hashlib.sha1()
-                    with z.open(m) as f:
-                        for chunk in iter(lambda:f.read(1024*1024),b""): h.update(chunk)
-                    entries.append((m.file_size,f"{m.CRC:08x}",h.hexdigest(),m.filename))
-            after=path.stat()
-            if (st.st_size,st.st_mtime_ns,st.st_ino)!=(after.st_size,after.st_mtime_ns,after.st_ino): raise ValueError("ZIP changed during scan")
+            entries=cache.read(path) if cache else read_members(path)
+            if MemberCache.signature(path.stat())!=MemberCache.signature(st):raise ValueError("ZIP changed during scan")
             if primary: archives[path.stem]=(path,entries)
-            for size,crc,h,n in entries: pool[size,crc].append((path,n,h))
+            for size,crc,h,n in entries:pool[size,crc].append((path,n,h))
             print("[SOURCE]",path.name,len(entries),"verified readable members",flush=True)
         except (OSError,ValueError,zipfile.BadZipFile,RuntimeError,NotImplementedError) as exc:
-            errors.append((path.name,str(exc)))
+            errors.append((str(path),str(exc)))
             print("[ERROR]",path.name,exc,flush=True)
     return pool,archives,errors
 
@@ -113,13 +155,17 @@ def main():
     p.add_argument("--output",type=Path)
     p.add_argument("--source",type=Path,action="append",default=[])
     p.add_argument("--apply",action="store_true")
+    p.add_argument("--cache",type=Path,default=Path("/var/cache/retrodb/providers/arcade/members.sqlite"))
+    p.add_argument("--force-checksums",action="store_true")
     a=p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink(): p.error("Invalid source directory")
     if a.apply and (not a.output or a.output.exists() or a.output.is_symlink()): p.error("Apply requires a new output directory")
     sets=read_dat(a.dat)
     ref=sha256(a.dat)
     print("[DAT]",a.dat,ref,len(sets),"sets")
-    pool,archives,errors=inventory(a.root,a.source)
+    cache=MemberCache(a.cache,a.force_checksums)
+    pool,archives,errors=inventory(a.root,a.source,cache)
+    print(f"[CACHE] {cache.hits} reused; {cache.reads} fully hashed")
     rows=[]; plans={}
     # Evaluate every target set, not only old filenames. Recover renamed legacy
     # sets using content; do not infer equivalence from titles.
