@@ -70,6 +70,8 @@ def main() -> int:
     sync_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync32_parser = subparsers.add_parser("ra-sync-32x", help="cache official Sega 32X hashes")
     sync32_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
+    sync_sg_parser = subparsers.add_parser("ra-sync-sg1000", help="cache official SG-1000 hashes")
+    sync_sg_parser.add_argument("--force", action="store_true")
     sync_wii_parser = subparsers.add_parser("ra-sync-wii", help="cache official Nintendo Wii RA catalogue")
     sync_wii_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync_cd_parser = subparsers.add_parser("ra-sync-megacd", help="cache official Sega CD hashes")
@@ -225,6 +227,7 @@ def main() -> int:
         print("[+] Synchronising RetroAchievements catalogues (cache-first)...")
         for slug, system_id, system_name in (
             (("sega-32x", 10, "Sega 32X"),) if args.command == "ra-sync-32x"
+            else (("sg1000", 33, "SG-1000"),) if args.command == "ra-sync-sg1000"
             else (("wii", 19, "Nintendo Wii"),) if args.command == "ra-sync-wii"
             else (("megacd", 9, "Sega CD"),) if args.command == "ra-sync-megacd"
             else (("saturn", 39, "Sega Saturn"),) if args.command == "ra-sync-saturn"
