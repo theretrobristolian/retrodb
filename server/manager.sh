@@ -130,6 +130,60 @@ mount_ready() {
   [[ "$ans" =~ ^[Yy]$ ]] || return 1
   sudo bash "$HERE/retronas.sh" mount && mountpoint -q "$MOUNT"
 }
+# Full-audit console presentation; underlying workers retain their diagnostics.
+audit_log_init() {
+  local dir="$HOME/retrodb-exports/logs"
+  (umask 077; mkdir -p "$dir") || return 1
+  AUDIT_LOG_DIR="$(mktemp -d "$dir/audit-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" || return 1
+  AUDIT_LOG_INDEX=0
+  printf 'Logs: %s\n' "$AUDIT_LOG_DIR"
+}
+audit_section() { printf '\n%s\n' "$1"; }
+audit_task() {
+  local label="$1" report="$2"; shift 2
+  local started=$SECONDS rc=0 log count="" line="" n="" total="" progress=""
+  if [[ -z "${AUDIT_LOG_DIR:-}" ]]; then "$@"; return $?; fi
+  AUDIT_LOG_INDEX=$((AUDIT_LOG_INDEX+1))
+  log="$(mktemp "$AUDIT_LOG_DIR/$(printf '%02d' "$AUDIT_LOG_INDEX")-${label//[^a-zA-Z0-9]/_}-XXXXXX.log")" || return 1
+  (umask 077; : > "$log") || return 1
+  if [[ "${AUDIT_VERBOSE:-0}" == 1 ]]; then
+    printf '  %s\n' "$label"
+    # Preserve the worker exit status, including when logging fails.
+    "$@" 2>&1 | tee -a "$log" || rc=$?
+  elif [[ -t 1 ]]; then
+    printf '  %-26s Running' "$label"
+    (
+      while true; do
+        sleep 1
+        line="$(tail -n 100 "$log" | grep -E '^\[[0-9]+/[0-9]+\]|^\[RUN\].*[0-9]+/[0-9]+ checked' | tail -n 1 || true)"
+        progress=""
+        if [[ "$line" =~ ([0-9]+)/([0-9]+) ]]; then
+          n="${BASH_REMATCH[1]}"; total="${BASH_REMATCH[2]}"
+          if (( 10#$total > 0 && 10#$n <= 10#$total )); then
+            progress=" | $((100*10#$n/10#$total))% scanned ($n/$total)"
+          fi
+        fi
+        printf '\r\033[2K  %-26s Running%s | %ss' "$label" "$progress" "$((SECONDS-started))"
+      done
+    ) &
+    local renderer=$!
+    "$@" >>"$log" 2>&1 || rc=$?
+    kill "$renderer" 2>/dev/null || true
+    wait "$renderer" 2>/dev/null || true
+    printf '\r\033[2K'
+  else
+    "$@" >>"$log" 2>&1 || rc=$?
+  fi
+  if (( rc != 0 )); then
+    printf '  %-26s FAILED (%ss) — %s\n' "$label" "$((SECONDS-started))" "$log" >&2
+    return "$rc"
+  fi
+  if [[ -n "$report" && -r "$report" ]]; then
+    count="$(python3 -c 'import csv,sys; f=open(sys.argv[1],encoding="utf-8-sig",newline=""); print(sum(1 for _ in csv.DictReader(f)))' "$report" 2>>"$log" || true)"
+  fi
+  printf '  %-26s 100%% complete%s | %ss\n' "$label" "${count:+ | $count records}" "$((SECONDS-started))"
+}
+
 export_csv() {
   if ! sudo test -f "$REPORT"; then
     echo "Report not found. Run an RA match first." >&2
@@ -138,9 +192,10 @@ export_csv() {
   install -d -m 0700 "$HOME/retrodb-exports"
   sudo install -m 0600 -o "$(id -un)" -g "$(id -gn)" "$REPORT" "$EXPORT"
   local excel="$HOME/retrodb-exports/RetroDB-Compatibility.xlsx"
-  printf "\\n--- Sony PlayStation ---\\n"
+  audit_section Sony
   local ps1_csv="$HOME/retrodb-exports/RetroDB-PS1-Audit.csv"
   local ps1_root="$MOUNT/roms/sony/playstation1"
+  audit_ps1_export() {
   if sudo test -d "$ps1_root"; then
     ( umask 077; sudo python3 "$HERE/report_ps1_audit.py" --root "$ps1_root" --output "$ps1_csv" ) || return 1
     sudo chown "$(id -un):$(id -gn)" "$ps1_csv" || return 1
@@ -149,11 +204,23 @@ export_csv() {
     echo '[WARNING] PS1 folder unavailable; export will omit the PS1 file audit.'
     rm -f "$ps1_csv"
   fi
-  printf "\\n--- Sony PlayStation 3 ---\\n"
+  }
+  if sudo test -d "$ps1_root"; then
+    audit_task 'PlayStation' "$ps1_csv" audit_ps1_export || return 1
+  else
+    printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation'
+    rm -f "$ps1_csv"
+  fi
+  if [[ -n "${AUDIT_LOG_DIR:-}" ]]; then
+    local ps2_count
+    ps2_count="$(python3 -c 'import csv,sys; f=open(sys.argv[1],encoding="utf-8-sig",newline=""); print(sum(r.get("platform")=="Sony PlayStation 2" for r in csv.DictReader(f)))' "$EXPORT")" || return 1
+    printf '  %-26s Shared match complete | %s records\n' 'PlayStation 2' "$ps2_count"
+  fi
   local ps3_csv="$HOME/retrodb-exports/RetroDB-PS3-Audit.csv"
   local ps3_iso="$MOUNT/roms/sony/playstation3/iso"
   local ps3_games="$MOUNT/roms/sony/playstation3/games"
   local ps3_cache="/var/cache/retrodb/providers/gamedb/playstation-3.json"
+  audit_ps3_export() {
   if sudo test -d "$ps3_iso"; then
     sudo install -d -o retrodb -g retrodb -m 0750 /var/cache/retrodb/providers/gamedb || return 1
     sudo env PYTHONPATH="$HERE/../backend" /opt/retrodb/.venv/bin/python -m retrodb.providers.gamedb --platform playstation-3 || return 1
@@ -164,10 +231,17 @@ export_csv() {
     echo '[WARNING] PS3 ISO directory unavailable; export will omit PS3 inventory.'
     rm -f "$ps3_csv"
   fi
-  printf "\\n--- Sony PlayStation Portable ---\\n"
+  }
+  if sudo test -d "$ps3_iso"; then
+    audit_task 'PlayStation 3' "$ps3_csv" audit_ps3_export || return 1
+  else
+    printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation 3'
+    rm -f "$ps3_csv"
+  fi
   local psp_csv="$HOME/retrodb-exports/RetroDB-PSP-Audit.csv"
   local psp_root="$MOUNT/roms/sony/playstationportable/iso"
   local psp_cache="/var/cache/retrodb/providers/gamedb/playstation-portable.json"
+  audit_psp_export() {
   if sudo test -d "$psp_root"; then
     sudo install -d -o retrodb -g retrodb -m 0750 /var/cache/retrodb/providers/gamedb || return 1
     sudo env PYTHONPATH="$HERE/../backend" /opt/retrodb/.venv/bin/python -m retrodb.providers.gamedb --platform playstation-portable || return 1
@@ -192,6 +266,18 @@ export_csv() {
     echo '[WARNING] PSP ISO directory unavailable; export will omit PSP inventory.'
     rm -f "$psp_csv"
   fi
+  }
+  if sudo test -d "$psp_root"; then
+    audit_task 'PlayStation Portable' "$psp_csv" audit_psp_export || return 1
+  else
+    printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation Portable'
+    rm -f "$psp_csv"
+  fi
+  if sudo test -d "$MOUNT/roms/sony/playstationvita/app"; then
+    audit_task 'PlayStation Vita' "$HOME/retrodb-exports/RetroDB-Sony-PlayStation-Vita-Audit.csv" vita_audit || return 1
+  else
+    printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation Vita'
+  fi
   # A previous patch-prepare.json can be stale after source files change.
   # Never display historic verification as current within the full audit.
   # A patch operation always verifies its own source again before use.
@@ -213,7 +299,7 @@ export_csv() {
     echo '[INFO] Fast export: reuse existing SHA-256 checksums only; do not hash image contents.'
     sha_args+=(--cached-only)
   fi
-  sudo python3 "$HERE/report_sha256.py" "${sha_args[@]}" || return 1
+  audit_task "Shared checksum export" "" sudo python3 "$HERE/report_sha256.py" "${sha_args[@]}" || return 1
   sudo chown "$(id -un):$(id -gn)" "$EXPORT" || return 1
   [[ -f "$ps3_csv" ]] && sudo chown "$(id -un):$(id -gn)" "$ps3_csv"
   [[ -f "$psp_csv" ]] && sudo chown "$(id -un):$(id -gn)" "$psp_csv"
@@ -222,67 +308,41 @@ export_csv() {
   # One ordered registry for the standalone platform audit handlers.
   # Future settings can supply enabled slugs here without changing handlers.
   local platforms=(
-    'Nintendo GameCube|roms/nintendo/gamecube/iso|gamecube_audit|RetroDB-Nintendo-GameCube.csv|gc_csv'
-    'Nintendo Wii|roms/nintendo/wii|wii_audit|RetroDB-Nintendo-Wii-Audit.csv|wii_csv'
-    'Sega 32X|roms/sega/32x|sega32x_audit|RetroDB-Sega-32X-Audit.csv|x32_csv'
-    'Sega SG-1000|roms/sega/sg1000|sg1000_audit|RetroDB-Sega-SG-1000-Audit.csv|sg1000_csv'
-    'Sega Mega CD|roms/sega/megacd|megacd_audit|RetroDB-Sega-Mega-CD.csv|cd_csv'
-    'Sega Saturn|roms/sega/saturn|saturn_audit|RetroDB-Sega-Saturn.csv|saturn_csv'
-    'Sega Dreamcast|roms/sega/dreamcast|dreamcast_audit|RetroDB-Sega-Dreamcast.csv|dc_csv'
+    'Sega|SG-1000|roms/sega/sg1000|sg1000_audit|RetroDB-Sega-SG-1000-Audit.csv|sg1000_csv'
+    'Sega|Mega CD|roms/sega/megacd|megacd_audit|RetroDB-Sega-Mega-CD.csv|cd_csv'
+    'Sega|32X|roms/sega/32x|sega32x_audit|RetroDB-Sega-32X-Audit.csv|x32_csv'
+    'Sega|Saturn|roms/sega/saturn|saturn_audit|RetroDB-Sega-Saturn.csv|saturn_csv'
+    'Sega|Dreamcast|roms/sega/dreamcast|dreamcast_audit|RetroDB-Sega-Dreamcast.csv|dc_csv'
+    'Nintendo|GameCube|roms/nintendo/gamecube/iso|gamecube_audit|RetroDB-Nintendo-GameCube.csv|gc_csv'
+    'Nintendo|Wii|roms/nintendo/wii|wii_audit|RetroDB-Nintendo-Wii-Audit.csv|wii_csv'
+    'Microsoft|Xbox|roms/microsoft/xbox|xbox_audit||'
   )
+  local vendor previous=""
   for spec in "${platforms[@]}"; do
-    IFS='|' read -r name root routine report target <<< "$spec"
-    printf '\n--- %s ---\n' "$name"
+    IFS='|' read -r vendor name root routine report target <<< "$spec"
+    if [[ "$vendor" != "$previous" ]]; then audit_section "$vendor"; previous="$vendor"; fi
     if sudo test -d "$MOUNT/$root"; then
-      "$routine" || return 1
-      printf -v "$target" '%s' "$HOME/retrodb-exports/$report"
+      local report_path=""
+      [[ -z "$report" ]] || report_path="$HOME/retrodb-exports/$report"
+      audit_task "$name" "$report_path" "$routine" || return 1
+      [[ -z "$target" ]] || printf -v "$target" '%s' "$report_path"
     else
-      echo "[SKIPPED] Collection directory not present: $root"
+      printf '  %-26s SKIPPED (collection missing)\n' "$name"
     fi
   done
-  printf '\n--- Consolidated exports ---\n'
-  if sudo test -d "$MOUNT/roms/microsoft/xbox"; then xbox_audit || return 1; fi
-  if sudo test -d "$MOUNT/roms/sony/playstationvita/app"; then vita_audit || return 1; fi
-  ( umask 077; python3 "$HERE/report_excel.py" "$EXPORT" "$excel" "$prep_arg" "$ps1_arg" "$ps3_arg" "$psp_csv" "$wii_csv" "$cd_csv" "$dc_csv" "$gc_csv" "$x32_csv" ) || return 1
+  audit_section "Consolidated exports"
+  ( umask 077; audit_task "Compatibility workbook" "" python3 "$HERE/report_excel.py" "$EXPORT" "$excel" "$prep_arg" "$ps1_arg" "$ps3_arg" "$psp_csv" "$wii_csv" "$cd_csv" "$dc_csv" "$gc_csv" "$x32_csv" ) || return 1
   local rename_report="$HOME/retrodb-exports/RetroDB-OPL-Rename-Proposals.csv"
-  ( umask 077; sudo python3 "$HERE/report_opl_rename.py" "$EXPORT" "$rename_report" --verify-root "$MOUNT" ) || return 1
+  ( umask 077; audit_task "OPL rename proposals" "" sudo python3 "$HERE/report_opl_rename.py" "$EXPORT" "$rename_report" --verify-root "$MOUNT" ) || return 1
   sudo chown "$(id -un):$(id -gn)" "$rename_report" || return 1
   chmod 0600 "$rename_report" || return 1
   local rename_xlsx="$HOME/retrodb-exports/RetroDB-OPL-Rename-Proposals.xlsx"
-  ( umask 077; python3 "$HERE/report_opl_excel.py" "$rename_report" "$rename_xlsx" ) || return 1
+  ( umask 077; audit_task "OPL workbook" "" python3 "$HERE/report_opl_excel.py" "$rename_report" "$rename_xlsx" ) || return 1
   echo
-  echo '------------------------------------------------------------'
-  echo ' EXPORT SUMMARY'
-  echo '------------------------------------------------------------'
-  printf ' Compatibility Excel : %s\n' "$excel"
-  printf ' OPL proposals Excel  : %s\n' "$rename_xlsx"
-  printf ' OPL proposals CSV    : %s (rename-engine input)\n' "$rename_report"
-  printf ' PS1 file audit CSV   : %s\n' "$ps1_csv"
-  printf ' Raw audit CSV        : %s\n' "$EXPORT"
-  if [[ "$cd_csv" != "-" && -f "$cd_csv" ]]; then
-    printf ' Mega CD inventory CSV: %s\n' "$cd_csv"
-    printf '   Download (Mac/Linux): scp "%s" ~/Downloads/\n' "$(id -un)@$(hostname -f 2>/dev/null || hostname):retrodb-exports/RetroDB-Sega-Mega-CD.csv"
-  fi
-  if [[ -f "$HOME/retrodb-exports/RetroDB-Nintendo-Wii.csv" ]]; then
-    printf ' Wii inventory CSV    : %s\n' "$HOME/retrodb-exports/RetroDB-Nintendo-Wii.csv"
-  fi
-  echo '------------------------------------------------------------'
-  local remote
-  remote="$(id -un)@$(hostname -f 2>/dev/null || hostname):retrodb-exports/retroachievements-compatibility.csv"
-  echo 'Run on your own computer, not inside SSH:'
-  echo ' Mac / Linux (recommended Excel workbook):'
-  printf '   scp "%s" ~/Downloads/\n' "$(id -un)@$(hostname -f 2>/dev/null || hostname):retrodb-exports/RetroDB-Compatibility.xlsx"
-  echo ' Mac / Linux (OPL rename proposals Excel):'
-  printf '   scp "%s" ~/Downloads/\n' "$(id -un)@$(hostname -f 2>/dev/null || hostname):retrodb-exports/RetroDB-OPL-Rename-Proposals.xlsx"
-  echo ' Mac / Linux (raw CSV):'
-  printf '   scp "%s" ~/Downloads/\n' "$remote"
-  echo ' Windows PowerShell (recommended Excel workbook):'
-  printf '   scp "%s" "%s"\n' "$(id -un)@$(hostname -f 2>/dev/null || hostname):retrodb-exports/RetroDB-Compatibility.xlsx" '$env:USERPROFILE\Downloads\RetroDB-Compatibility.xlsx'
-  echo ' Windows PowerShell (OPL rename proposals Excel):'
-  printf '   scp "%s" "%s"\n' "$(id -un)@$(hostname -f 2>/dev/null || hostname):retrodb-exports/RetroDB-OPL-Rename-Proposals.xlsx" '$env:USERPROFILE\Downloads\RetroDB-OPL-Rename-Proposals.xlsx'
-  echo ' Windows PowerShell (raw CSV):'
-  printf '   scp "%s" "%s"\n' "$remote" '$env:USERPROFILE\Downloads\retroachievements-compatibility.csv'
-  echo '[INFO] Both reports now have Excel versions with filters and frozen headers; the OPL CSV remains the rename engine source.'
+  printf 'Reports: %s\n' "$HOME/retrodb-exports"
+  printf '  Compatibility workbook: %s\n' "$excel"
+  printf '  OPL rename workbook: %s\n' "$rename_xlsx"
+
 }
 stage() {
   printf '\n================================================================\n'
@@ -306,20 +366,22 @@ sync_gamedb() {
 }
 
 audit() {
-  stage "1/4" "Prerequisites and read-only RetroNAS connection"
+  local AUDIT_LOG_DIR="" AUDIT_LOG_INDEX=0 AUDIT_VERBOSE=0
+  case "${1:-}" in "") ;; --verbose) AUDIT_VERBOSE=1 ;; *) echo 'Usage: retrodb audit [--verbose]' >&2; return 2 ;; esac
+  printf '\nRetroDB — Collection audit (read-only)\n'
   mount_ready || { echo 'Audit cancelled: RetroNAS unavailable.' >&2; return 1; }
+  sudo -v || return 1
   sudo test -x /opt/retrodb-tools/RAHasher || { echo '[ERROR] RAHasher unavailable.' >&2; return 1; }
-  stage "2/4" "Sony catalogues (cache-aware)"
-  sudo bash "$HERE/retroachievements.sh" sync || return 1
-  sync_gamedb || return 1
-  stage "3/4" "Shared collection inventory and Sony PS1 / PS2 hash audit"
-  sudo bash "$HERE/retronas.sh" scan || return 1
-  sudo bash "$HERE/retronas.sh" match || return 1
-  stage "4/4" "Platform-specific audits and consolidated exports"
-  export_csv || return 1
+  audit_log_init || return 1
+  audit_section "Shared preparation"
+  audit_task "RA catalogues" "" sudo bash "$HERE/retroachievements.sh" sync || return 1
+  audit_task "GameDB catalogues" "" sync_gamedb || return 1
+  audit_task "Collection inventory" "" sudo bash "$HERE/retronas.sh" scan || return 1
+  audit_task "PS1 / PS2 RA matching" "" sudo bash "$HERE/retronas.sh" match || return 1
+  export_csv || { printf 'Audit incomplete. Logs: %s\n' "$AUDIT_LOG_DIR" >&2; return 1; }
   printf '\n[COMPLETE] Collection audit and workbook ready. ROMs remained read-only.\n'
-
 }
+
 patch_audit() {
   # The full audit MUST NOT run patch-prepare: it reads whole ISO/BIN
   # contents over SMB, even when there is no eligible patch to apply.
@@ -2047,7 +2109,7 @@ menu() {
 }
 case "${1:-menu}" in
   menu) menu ;;
-  audit) audit ;;
+  audit) audit "${@:2}" ;;
   export) export_csv ;;
   patches) patch_download ;;
   patch-apply) patch_apply ;;
