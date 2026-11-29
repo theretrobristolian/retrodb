@@ -1340,6 +1340,40 @@ saturn_scan() {
     --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json "${extra[@]}" "$@"
 }
 
+arcade_completeness() {
+  local system="${1:-}" dat label root candidate batch report result rc=0
+  case "$system" in atomiswave) dat=atomiswave-next.dat; label=Atomiswave ;; model2) dat=model2.dat; label=Model-2 ;; model3) dat=supermodel.dat; label=Model-3 ;; *) echo "Usage: retrodb arcade-completeness atomiswave|model2|model3"; return 1 ;; esac
+  dat="/var/cache/retrodb/providers/arcade/$dat"
+  mount_ready || return 1
+  sudo test -s "$dat" || { echo "[STOP] Missing target DAT: $dat"; return 1; }
+  root="$MOUNT/roms/sega/$system"
+  mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
+  report="$HOME/retrodb-exports/RetroDB-Sega-$label-Completeness.csv"
+  local -a sources=()
+  local board folder
+  for board in atomiswave model2 model3; do
+    candidate="$MOUNT/roms/sega/$board"
+    if [[ "$candidate" != "$root" ]] && sudo test -d "$candidate"; then sources+=(--source "$candidate"); fi
+    for folder in z-incoming z-recalbox; do
+      if sudo test -d "$candidate/$folder"; then sources+=(--source "$candidate/$folder"); fi
+    done
+    for folder in z-originals z-legacy; do
+      if sudo test -d "$candidate/$folder"; then
+        while IFS= read -r -d '' batch; do sources+=(--source "$batch"); done < <(sudo find "$candidate/$folder" -mindepth 1 -maxdepth 1 -type d -name 'promotion-*' -print0)
+      fi
+    done
+  done
+  ( umask 077; sudo python3 "$HERE/arcade_completeness.py" --root "$root" --dat "$dat" --output "$report" "${sources[@]}" ) || return 1
+  for result in "$report" "${report%.csv}-Outstanding.csv" "${report%.csv}.json"; do
+    sudo chown "$(id -un):$(id -gn)" "$result" || return 1
+    chmod 0600 "$result" || return 1
+    echo "[READY] $result"
+  done
+  sudo install -d -o root -g retrodb -m 0750 /var/lib/retrodb/reports/arcade || return 1
+  sudo install -o root -g retrodb -m 0640 "${report%.csv}.json" "/var/lib/retrodb/reports/arcade/$system.json" || return 1
+  sudo install -o root -g retrodb -m 0640 "$report" "/var/lib/retrodb/reports/arcade/$system.csv"
+}
+
 arcade_promote() (
   local system="${1:-}" mode="${2:-}" dat source answer rc=0
   case "$system" in model2) dat=model2.dat ;; model3) dat=supermodel.dat ;; *) echo "Usage: retrodb arcade-promote model2|model3 [--apply]"; return 1 ;; esac
@@ -1864,6 +1898,7 @@ case "${1:-menu}" in
   model3-audit) model3_audit "${@:2}" ;;
   arcade-rebuild) arcade_rebuild "${@:2}" ;;
   arcade-promote) arcade_promote "${@:2}" ;;
+  arcade-completeness) arcade_completeness "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
