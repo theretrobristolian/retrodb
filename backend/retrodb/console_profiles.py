@@ -399,3 +399,79 @@ PROFILES["atomiswave"] = {
         ]
     ]
 }
+
+PROFILES["model2"] = {
+    "uk": "1993–1994 arcade rollout",
+    "jp": "1993",
+    "us": "1993–1994 arcade rollout",
+    "generation": "Second-generation Sega 3D arcade board",
+    "predecessor": "",
+    "successor": "model3",
+    "overview": "Sega texture-mapped 3D arcade platform, developed with technology from Martin Marietta/Lockheed Martin. Games include Daytona USA, Sega Rally Championship, Virtua Cop and The House of the Dead.",
+    "cpu": "Intel i960-KB, 25 MHz",
+    "gpu": "Custom geometry and texture-mapping hardware; changes across board revisions",
+    "memory": "Board and revision dependent; separate program, graphics and sound memory",
+    "video": "Medium-resolution arcade RGB (24 kHz class); cabinet-specific timing",
+    "audio": "Motorola 68000 sound CPU; Yamaha PCM/SCSP hardware varies with revision",
+    "media": "Dedicated game ROM boards; emulator ZIP sets",
+    "ports": "Cabinet-specific harnesses, I/O and link interfaces",
+    "storage": "Game ROMs and nonvolatile operator settings",
+    "revisions": "Model 2, 2A-CRX, 2B-CRX and 2C-CRX; geometry, sound and ROM-board compatibility differ.",
+    "accessories": "Steering wheels, pedals, force-feedback drive boards, light guns, joysticks, link boards and cabinet-specific controls.",
+    "guides": [
+        "Preserve original ROM ZIP short names",
+        "Use the DAT matching the installed Recalbox Model 2 emulator",
+        "Keep parent and required I/O ROM sets available",
+        "Test service menu, calibration and linked cabinets separately"
+    ],
+    "sources": [
+        [
+            "Recalbox Model 2",
+            "https://wiki.recalbox.com/en/emulators/arcade/sega-model-2"
+        ],
+        [
+            "MAME driver",
+            "https://github.com/mamedev/mame/blob/master/src/mame/sega/model2.cpp"
+        ]
+    ]
+}
+
+PROFILES["model3"] = {
+    "uk": "1996 arcade rollout",
+    "jp": "1996",
+    "us": "1996 arcade rollout",
+    "generation": "Third-generation Sega 3D arcade board",
+    "predecessor": "model2",
+    "successor": "",
+    "overview": "Sega high-end 3D arcade platform with Lockheed Martin Real3D graphics. Titles include Virtua Fighter 3, Scud Race, Daytona USA 2, The Lost World: Jurassic Park and Star Wars Trilogy Arcade.",
+    "cpu": "PowerPC 603/603e/603ev, 66–166 MHz depending on step",
+    "gpu": "Dual Lockheed Martin Real3D/PRO-1000 graphics processors",
+    "memory": "Revision-specific program, texture and graphics memory",
+    "video": "Medium-resolution arcade RGB, cabinet-specific timing",
+    "audio": "Motorola 68000 sound CPU and two Yamaha SCSP sound processors; optional game-specific digital sound boards",
+    "media": "Game ROM boards; Supermodel ZIP sets",
+    "ports": "Cabinet I/O, controls, drive boards and game-specific network/link interfaces",
+    "storage": "ROM boards and nonvolatile operator settings",
+    "revisions": "Step 1.0, 1.5, 2.0 and 2.1; CPU clocks and board compatibility differ.",
+    "accessories": "Steering and force-feedback hardware, pedals, light guns, analogue joysticks, link boards and cabinet-specific motion systems.",
+    "guides": [
+        "Preserve ROM ZIP short names",
+        "Use Supermodel reference DAT appropriate to Recalbox version",
+        "Keep required parent archives alongside clones",
+        "Configure service/test controls and calibrate game-specific inputs"
+    ],
+    "sources": [
+        [
+            "Supermodel documentation",
+            "https://docs.libretro.com/library/supermodel/"
+        ],
+        [
+            "Recalbox ROM DATs",
+            "https://wiki.recalbox.com/en/tutorials/arcade/romsets-and-dats"
+        ],
+        [
+            "System 16 Step 2.0",
+            "https://www.system16.com/hardware.php?gid=2088&id=719"
+        ]
+    ]
+}
