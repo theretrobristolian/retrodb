@@ -527,3 +527,48 @@ PROFILES["playstation-vita"] = {
     "guides": ["Keep app, patch and addcont title ID folders intact", "Back up savedata separately", "Check PS TV controls and compatibility by title ID", "Use Vita3K compatibility reports separately from native hardware support"],
     "sources": [["PlayStation Vita user guide","https://manuals.playstation.net/document/en/psvita/"],["Vita3K compatibility","https://vita3k.org/compatibility.html"]]
 }
+
+
+# Hardware lineage is independent of whether a system has an indexed library.
+# Add-ons are explicitly distinguished from standalone console generations.
+HARDWARE_NAMES = {
+    "sg1000": "Sega SG-1000",
+    "master-system": "Sega Master System",
+    "mega-drive": "Sega Mega Drive / Genesis",
+    "megacd": "Sega Mega CD / Sega CD",
+    "sega-32x": "Sega 32X",
+    "gamecube": "Nintendo GameCube",
+    "nintendo-64": "Nintendo 64",
+    "wii-u": "Nintendo Wii U",
+    "playstation-4": "Sony PlayStation 4",
+    "xbox-360": "Microsoft Xbox 360",
+    "model1": "Sega Model 1",
+    "naomi": "Sega NAOMI",
+}
+
+PROFILES.setdefault("sg1000", {}).update(
+    predecessor=None, successor="master-system",
+)
+PROFILES.setdefault("megacd", {}).update(
+    predecessor=None, successor=None, host="mega-drive",
+    lineage_note="CD-ROM expansion for the Mega Drive, not a standalone console generation. The Saturn was Sega's next standalone home console.",
+)
+PROFILES.setdefault("gamecube", {}).update(
+    predecessor="nintendo-64", successor="wii",
+)
+PROFILES["wii"].update(predecessor="gamecube", successor="wii-u")
+PROFILES["playstation-3"]["successor"] = "playstation-4"
+PROFILES["playstation-portable"]["successor"] = "playstation-vita"
+PROFILES["saturn"]["predecessor"] = "mega-drive"
+PROFILES["sega-32x"].update(
+    predecessor=None, successor=None, host="mega-drive",
+    lineage_note="32-bit cartridge expansion for the Mega Drive; compatible with selected Mega CD combinations. Saturn is a separate console generation.",
+)
+PROFILES["model2"]["predecessor"] = "model1"
+PROFILES["model3"]["successor"] = "naomi"
+PROFILES["atomiswave"].update(
+    predecessor=None, successor=None,
+    lineage_note="Sammy arcade platform based on Dreamcast technology; not a direct successor in Sega's home-console or Model arcade-board lineage.",
+)
+PROFILES["dreamcast"]["lineage_note"] = "Sega's final home console."
+PROFILES["playstation-vita"]["lineage_note"] = "Sony's final dedicated PlayStation handheld; PlayStation TV is a hardware variant, not a successor."
