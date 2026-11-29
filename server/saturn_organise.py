@@ -644,8 +644,48 @@ def main():
     p.add_argument("--hashes-dir",type=Path,default=Path("/var/cache/retrodb/providers/retroachievements/games"))
     p.add_argument("--journal",type=Path)
     p.add_argument("--plan",type=Path,help="Write preview plan or consume approved plan in apply mode")
+    p.add_argument("--refresh-renames",type=Path,help="Merge successful rename results into existing full audit")
+    p.add_argument("--rename-results",type=Path,help="Write successfully applied rename records")
     p.add_argument("--confirm")
     a=p.parse_args()
+    if a.refresh_renames:
+        if not a.output or not a.actions:
+            p.error("--refresh-renames requires existing --output and --actions")
+        with a.output.open(newline="",encoding="utf-8-sig") as f:
+            reader=csv.DictReader(f)
+            if not set(FIELDS).issubset(reader.fieldnames or []):
+                p.error("Existing audit schema mismatch; run explicit audit")
+            rows=list(reader)
+        changes=json.loads(a.refresh_renames.read_text())
+        by_path={(r["folder"],r["filename"]):r for r in rows}
+        if len(by_path)!=len(rows):
+            p.error("Duplicate paths in existing audit")
+        for change in changes:
+            old=tuple(change["old"])
+            new=change["row"]
+            previous=by_path.get(old)
+            if previous is None or previous["ra_hash"]!=new["ra_hash"] or previous["redump_release"]!=new["redump_release"]:
+                p.error("Existing audit does not match rename source; run explicit audit")
+            dest=(new["folder"],new["filename"])
+            if dest!=old and dest in by_path:
+                p.error("Destination already recorded in audit")
+            by_path.pop(old)
+            previous.update(folder=new["folder"],filename=new["filename"],title=new["title"],target=new["target"],
+                            tracks=new["tracks"],files=new["files"],size_bytes=new["size_bytes"],status="VALID",
+                            naming_source=new["naming_source"],reason="")
+            by_path[dest]=previous
+        rows=sorted(by_path.values(),key=lambda r:(r["folder"].casefold(),r["filename"].casefold()))
+        # Refresh collection-wide identity decisions using metadata only.
+        entries=[(a.root/r["folder"]/r["filename"],[],"",r) for r in rows]
+        rows=[r for _,_,_,r in reconcile(entries,load_ra(a.ra_catalogue))]
+        enrich_actions(rows,a.hashes_dir)
+        tmp=a.output.with_name(a.output.name+".rename.tmp")
+        with tmp.open("w",newline="",encoding="utf-8") as f:
+            w=csv.DictWriter(f,FIELDS);w.writeheader();w.writerows(rows)
+        os.replace(tmp,a.output)
+        write_actions(a.actions,rows)
+        print(f"[OK] Updated {len(changes)} renamed records in {len(rows)}-record audit; no ROM scan",flush=True)
+        return
     if a.enrich_only:
         if a.mode!="audit" or not a.output or not a.actions:
             p.error("--enrich-only requires audit, --output and --actions")
@@ -717,14 +757,27 @@ def main():
     if a.mode=="apply":
         with a.journal.open("x"): pass
         done = skipped = 0
+        changes=[]
+        if a.rename_results:
+            a.rename_results.write_text("[]")
         for cue,blocks,text,row in entries:
             if row["status"]=="TIDY_CANDIDATE":
-                if (len(blocks)==1 and blocks[0]["path"].suffix.lower()==".bin"
+                old=[row["folder"],row["filename"]]
+                success=(len(blocks)==1 and blocks[0]["path"].suffix.lower()==".bin"
                     and row["redump_status"]=="VERIFIED_TRACKS"
-                    and rename_verified_single(a.root,cue,blocks,text,row,a.hasher,a.journal,index)):
+                    and rename_verified_single(a.root,cue,blocks,text,row,a.hasher,a.journal,index))
+                if not success:
+                    success=apply(a.root,cue,blocks,text,row,a.hasher,a.journal)
+                if success:
                     done += 1
-                elif apply(a.root,cue,blocks,text,row,a.hasher,a.journal):
-                    done += 1
+                    target=row["target"]
+                    homebrew=row["redump_status"]=="EXEMPT"
+                    new=dict(row,folder=target,filename=cue.name if homebrew else target+".cue",files=1,status="VALID",reason="")
+                    changes.append({"old":old,"row":new})
+                    if a.rename_results:
+                        tmp=a.rename_results.with_suffix(".tmp")
+                        tmp.write_text(json.dumps(changes))
+                        os.replace(tmp,a.rename_results)
                 else:
                     skipped += 1
         print(f"[SUMMARY] Converted: {done} | Skipped (NAS space): {skipped}", flush=True)
