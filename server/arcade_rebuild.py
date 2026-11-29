@@ -67,19 +67,15 @@ def inventory(root):
             print("[ERROR]",path.name,exc,flush=True)
     return pool,archives,errors
 
-def requirements(name,sets,seen=None):
-    seen=set() if seen is None else seen
-    if name in seen: raise ValueError("Cyclic parent dependency")
-    seen.add(name)
-    game=sets[name]
-    parent=game["parent"]
-    # Flatten clone parents by filename; a child overrides same-name ROMs.
-    # BIOS/device dependencies are separate; never guess unavailable definitions.
+def requirements(name,sets):
+    # Logiqx/MAME DATs describe each set's ROMs, including explicit merge
+    # entries. Do not blindly union parent ROMs: different chip names may
+    # represent replaced rather than additional ROMs.
     result={}
-    if parent:
-        if parent not in sets: raise ValueError("Unknown parent "+parent)
-        result.update(requirements(parent,sets,seen))
-    for rom in game["roms"]: result[rom[0]]=rom
+    for rom in sets[name]["roms"]:
+        if rom[0] in result and result[rom[0]]!=rom:
+            raise ValueError("Conflicting DAT member name: "+rom[0])
+        result[rom[0]]=rom
     return result
 
 def select_sources(name,sets,pool):
@@ -131,6 +127,18 @@ def main():
                          existing="YES" if name in archives else "NO",
                          source_archives="; ".join(sorted({x[0].name for x in selected.values()})),
                          missing="; ".join(missing),reference_sha256=ref))
+    # Require explicitly named parent/device archives to be rebuildable too.
+    # Conservative: even non-merged sets keep named dependencies available.
+    changed=True
+    while changed:
+        changed=False
+        for name in list(plans):
+            deps={sets[name]["parent"],sets[name]["romof"]}-{name,""}
+            absent=sorted(deps-set(plans))
+            if absent:
+                del plans[name];changed=True
+                row=next(r for r in rows if r["romset"]==name)
+                row.update(status="MISSING",missing="Unavailable dependency: "+", ".join(absent))
     for name,(path,_) in archives.items():
         if name not in sets:
             rows.append(dict(romset=name,title=name,parent="",status="LEGACY_SOURCE",existing="YES",source_archives=path.name,missing="Not a target DAT name; original retained",reference_sha256=ref))
@@ -146,7 +154,7 @@ def main():
     # Output directory is deliberately separate; existing library stays intact.
     parent=a.output.parent
     if parent.is_symlink() or not parent.is_dir(): p.error("Unsafe output parent")
-    if shutil.disk_usage(parent).free<sum(sum(requirements(n,sets)[m][1] for m in sel) for n,sel in plans.items())+1024**3:
+    if shutil.disk_usage(parent).free<2*sum(sum(requirements(n,sets)[m][1] for m in sel) for n,sel in plans.items())+1024**3:
         p.error("Insufficient space for conservative uncompressed size estimate")
     stage=Path(tempfile.mkdtemp(prefix=".arcade-rebuild-",dir=parent))
     try:
