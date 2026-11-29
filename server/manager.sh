@@ -242,6 +242,7 @@ export_csv() {
   done
   printf '\n--- Consolidated exports ---\n'
   if sudo test -d "$MOUNT/roms/microsoft/xbox"; then xbox_audit || return 1; fi
+  if sudo test -d "$MOUNT/roms/sony/playstationvita/app"; then vita_audit || return 1; fi
   ( umask 077; python3 "$HERE/report_excel.py" "$EXPORT" "$excel" "$prep_arg" "$ps1_arg" "$ps3_arg" "$psp_csv" "$wii_csv" "$cd_csv" "$dc_csv" "$gc_csv" "$x32_csv" ) || return 1
   local rename_report="$HOME/retrodb-exports/RetroDB-OPL-Rename-Proposals.csv"
   ( umask 077; sudo python3 "$HERE/report_opl_rename.py" "$EXPORT" "$rename_report" --verify-root "$MOUNT" ) || return 1
@@ -1326,6 +1327,19 @@ dreamcast_audit() {
   echo '[READY] Dreamcast available at /library/dreamcast'
 }
 
+vita_audit() {
+  mount_ready || return 1
+  local report="$HOME/retrodb-exports/RetroDB-Sony-PlayStation-Vita-Audit.csv"
+  local staged="/var/lib/retrodb/reports/vita-audit.csv"
+  install -d -m 0700 "$HOME/retrodb-exports" || return 1
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.vita_sync --mount-root "$MOUNT" --output "$staged" || return 1
+  sudo install -m 0600 -o "$(id -un)" -g "$(id -gn)" "$staged" "$report" || return 1
+  echo "[READY] $report"
+  echo '[READY] PlayStation Vita available at /library/playstation-vita'
+}
+
 xbox_audit() {
   mount_ready || return 1
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
@@ -2057,6 +2071,7 @@ case "${1:-menu}" in
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
   xbox-rename) xbox_rename ;;
+  vita-audit) vita_audit ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
   *) echo 'Usage: bash server/manager.sh [menu|audit|export|patches|patch-apply|status]' >&2; exit 2 ;;
