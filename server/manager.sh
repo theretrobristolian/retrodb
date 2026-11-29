@@ -225,6 +225,7 @@ export_csv() {
     'Nintendo GameCube|roms/nintendo/gamecube/iso|gamecube_audit|RetroDB-Nintendo-GameCube.csv|gc_csv'
     'Nintendo Wii|roms/nintendo/wii|wii_audit|RetroDB-Nintendo-Wii-Audit.csv|wii_csv'
     'Sega 32X|roms/sega/32x|sega32x_audit|RetroDB-Sega-32X-Audit.csv|x32_csv'
+    'Sega SG-1000|roms/sega/sg1000|sg1000_audit|RetroDB-Sega-SG-1000-Audit.csv|sg1000_csv'
     'Sega Mega CD|roms/sega/megacd|megacd_audit|RetroDB-Sega-Mega-CD.csv|cd_csv'
     'Sega Saturn|roms/sega/saturn|saturn_audit|RetroDB-Sega-Saturn.csv|saturn_csv'
     'Sega Dreamcast|roms/sega/dreamcast|dreamcast_audit|RetroDB-Sega-Dreamcast.csv|dc_csv'
@@ -991,6 +992,70 @@ sega32x_audit() {
   fi
   echo "[READY] $report"
   echo '[READY] Sega 32X games published at /library/sega-32x and /consoles'
+  echo '[INFO] Read-only: no ZIP files renamed, replaced or edited.'
+}
+
+sg1000_audit() {
+  local root="$MOUNT/roms/sega/sg1000"
+  local catalogue="/var/cache/retrodb/providers/retroachievements/sg1000.json"
+  local report="$HOME/retrodb-exports/RetroDB-Sega-SG-1000-Audit.csv"
+  echo '[CHECK] Read-only Sega SG-1000 ROM inventory / RetroAchievements compatibility'
+  if ! sudo test -d "$root"; then
+    echo "[ERROR] Sega SG-1000 folder not found: $root" >&2
+    echo '[INFO] Check the RetroNAS ROM layout; no files were changed.'
+    return 1
+  fi
+  if ! sudo test -r /etc/retrodb/retrodb.env; then
+    echo '[ERROR] Missing RetroDB RetroAchievements credentials config.' >&2
+    return 1
+  fi
+  # The service account may not traverse the invoking user's home checkout.
+  # Always load the deployed backend from /opt/retrodb, as other RA actions do.
+  if ! sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+      -c 'from retrodb.cli import main; import retrodb.cli as cli; assert "ra-sync-sg1000" in __import__("inspect").getsource(cli.main)'; then
+    echo '[ERROR] Deployed backend does not yet contain the Sega SG-1000 audit command.' >&2
+    echo '[NEXT] From your checkout run: sudo bash server/deploy.sh' >&2
+    echo '[INFO] Deployment restarts the RetroDB service; plan accordingly.' >&2
+    return 1
+  fi
+  # Cache as service user, same as the existing RA sync. Does not sync PS1/PS2.
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-sg1000 || return 1
+  # The service-owned cache may be 0750 and invisible to the invoking user.
+  # Use privileged existence/read checks as with the other RA catalogue audits.
+  if ! sudo test -r "$catalogue"; then
+    echo "[ERROR] Sega SG-1000 RA catalogue unavailable to the audit: $catalogue" >&2
+    echo '[NEXT] Inspect its location with: sudo ls -l /var/cache/retrodb/providers/retroachievements/sg1000.json' >&2
+    return 1
+  fi
+  mkdir -p "$HOME/retrodb-exports" || return 1
+  local dat_args=()
+  if sudo test -r /var/cache/retrodb/providers/nointro/sg1000.dat; then
+    dat_args=(--no-intro /var/cache/retrodb/providers/nointro/sg1000.dat)
+  else
+    echo "[INFO] Optional No-Intro DAT missing; RA hash audit only."
+  fi
+  ( umask 077; sudo python3 "$HERE/report_sg1000_audit.py" \
+      --root "$root" --ra-catalogue "$catalogue" \
+      --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
+      "${dat_args[@]}" --output "$report" ) || return 1
+  sudo chown "$(id -un):$(id -gn)" "$report" || return 1
+  chmod 0600 "$report" || return 1
+  # Stage under the service account: it cannot read $HOME directly.
+  local staged="/var/lib/retrodb/reports/sg1000-portal-sync.csv"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local sync_status=0
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.sg1000_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+  sudo rm -f "$staged"
+  if [[ "$sync_status" -ne 0 ]]; then
+    echo '[ERROR] Sega SG-1000 CSV was generated, but the website database was not updated.' >&2
+    echo '[INFO] The ROM collection remains unchanged.' >&2
+    return "$sync_status"
+  fi
+  echo "[READY] $report"
+  echo '[READY] Sega SG-1000 games published at /library/sg1000 and /consoles'
   echo '[INFO] Read-only: no ZIP files renamed, replaced or edited.'
 }
 
@@ -1914,6 +1979,7 @@ case "${1:-menu}" in
   patch-apply) patch_apply ;;
   status) header ;;
   wii-art) wii_art ;;
+  sg1000-audit) sg1000_audit ;;
   saturn-audit) saturn_audit "${@:2}" ;;
   atomiswave-audit) atomiswave_audit "${@:2}" ;;
   model2-audit) model2_audit "${@:2}" ;;
