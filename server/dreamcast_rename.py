@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shlex
 import stat
+import tempfile
 from dreamcast_release_names import ReleaseNames
 
 REGION = re.compile(r"\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom)(?:\s*,\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom))*\)", re.I)
@@ -142,12 +143,21 @@ def plan(root):
                     raise ValueError("Folder contains other files or images; leave untouched")
             if any(q.is_symlink() for q in (target, target.parent)):
                 raise ValueError("Symlink destination")
-            if target.exists():
+            case_only = (p.parent != target and
+                         p.parent.parent == target.parent and
+                         p.parent.name.casefold() == target.name.casefold())
+            if case_only:
+                siblings = [q for q in target.parent.iterdir() if q.name.casefold() == target.name.casefold()]
+                if siblings != [p.parent] or (target.exists() and not target.samefile(p.parent)):
+                    raise ValueError("Distinct case-insensitive destination exists")
+                if set(p.parent.iterdir()) != set(sources):
+                    raise ValueError("Case rename requires isolated release")
+                row["case_only"] = True
+            elif target.exists():
                 raise ValueError("Destination folder exists; no overwrite")
             row["status"] = "PROPOSED"
-            for src, dst, _, _ in row["files"]:
-                claimed[src.casefold()] += 1
-                claimed[dst.casefold()] += 1
+            for key in {v.casefold() for pair in row["files"] for v in pair[:2]}:
+                claimed[key] += 1
         except (ValueError, OSError, UnicodeError) as e:
             row["reason"] = str(e)
     for row in rows:
@@ -159,6 +169,69 @@ def plan(root):
         if row["status"] == "PROPOSED" and any(source_owners[src.casefold()] > 1 for src,_,_,_ in row["files"]):
             row.update(status="REVIEW", reason="Shared track or descriptor")
     return rows
+
+
+def apply_case_only(root, row, record):
+    source = root / row["source"]
+    destination = root / row["destination"]
+    old, target = source.parent, destination.parent
+    if old.parent != target.parent or old.name.casefold() != target.name.casefold() or old == target:
+        raise RuntimeError("Invalid case-only plan")
+    if old.is_symlink() or old.parent.is_symlink() or target.is_symlink():
+        raise RuntimeError("Unsafe case-only path")
+    siblings = [q for q in old.parent.iterdir() if q.name.casefold() == target.name.casefold()]
+    if siblings != [old] or (target.exists() and not target.samefile(old)):
+        raise RuntimeError("Case-only destination collision")
+    for src, dst, size, mtime in row["files"]:
+        p = root/src
+        if not regular(p) or (p.stat().st_size, p.stat().st_mtime_ns) != (size, mtime):
+            raise RuntimeError("Source changed: " + src)
+    if set(old.iterdir()) != {root/x[0] for x in row["files"]}:
+        raise RuntimeError("Source directory contents changed")
+    # Reserve a private temporary directory on the same share.
+    stage = Path(tempfile.mkdtemp(prefix=".retrodb-case-", dir=old.parent))
+    staged = stage / "release"
+    renamed = False
+    published = False
+    try:
+        record(event="begin_case_rename", source=str(old), destination=str(target), staging=str(staged), files=row["files"])
+        old.rename(staged)
+        record(event="case_stage", source=str(old), destination=str(staged))
+        if source.name != destination.name:
+            # Use a second temporary name to force case changes on SMB.
+            temp_file = stage / "descriptor"
+            (staged/source.name).rename(temp_file)
+            try:
+                if (staged/destination.name).exists():
+                    raise RuntimeError("Descriptor destination occupied")
+                temp_file.rename(staged/destination.name)
+                renamed = True
+            except BaseException:
+                temp_file.rename(staged/source.name)
+                raise
+        if target.exists() or any(q.name.casefold() == target.name.casefold() for q in target.parent.iterdir()):
+            raise RuntimeError("Destination appeared during case rename")
+        staged.rename(target)
+        published = True
+        if row["format"] == "gdi":
+            tracks(destination)
+        record(event="complete", destination=row["destination"])
+    except BaseException:
+        if published:
+            target.rename(staged)
+        if staged.exists():
+            if renamed:
+                (staged/destination.name).rename(stage/"descriptor")
+                (stage/"descriptor").rename(staged/source.name)
+            if old.exists():
+                raise RuntimeError("Rollback collision; inspect journal: " + str(stage))
+            staged.rename(old)
+        record(event="rollback_case_rename", source=str(old))
+        raise
+    finally:
+        if stage.exists() and not any(stage.iterdir()):
+            stage.rmdir()
+    print("DONE", row["destination"])
 
 
 def apply(root, rows, journal):
@@ -173,6 +246,9 @@ def apply(root, rows, journal):
             files = row["files"]
             dest = root/row["destination"]
             target = dest.parent
+            if row.get("case_only"):
+                apply_case_only(root, row, record)
+                continue
             for src, dst, size, mtime in files:
                 p = root/src
                 if not regular(p) or (p.stat().st_size,p.stat().st_mtime_ns)!=(size,mtime):
