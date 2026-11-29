@@ -149,8 +149,12 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
             item.ra_hashed_at = None
             item.ra_game_id = None
             item.ra_match_status = "review" if row["status"] in ("TITLE_CANDIDATE", "AMBIGUOUS_TITLE", "REVIEW") else "unmatched"
-            item.ra_game_title = (row["ra_title"] or row["title"])[:500] or None
+            item.ra_game_title = (row["title"] or row["ra_title"])[:500] or None
             reason = row["reason"]
+            if row.get("header_status"):
+                reason += "; Header: " + row["header_status"]
+            if row.get("embedded_disc_id"):
+                reason += "; Embedded ID: " + row["embedded_disc_id"]
             if row["status"] == "TITLE_CANDIDATE" and str(row["ra_game_id"]).isdigit():
                 reason += "; Suggested RA ID: " + str(row["ra_game_id"])
             if row["disc_id"]:
