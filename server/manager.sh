@@ -1166,6 +1166,16 @@ PYWIIJ
   fi
 }
  
+wii_metadata_export() {
+  local report="$HOME/retrodb-exports/RetroDB-Nintendo-Wii-Audit.csv"
+  local output="$HOME/retrodb-exports/wii-gamelist-$(date -u +%Y%m%dT%H%M%SZ).xml"
+  if [[ ! -r "$report" ]]; then
+    echo '[STOP] Run retrodb wii-audit first.'
+    return 1
+  fi
+  python3 "$HERE/wii_metadata_export.py" --audit "$report" --output "$output" "$@" || return 1
+}
+
 wii_art() {
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
     -m retrodb.providers.wii_art --env-file /etc/retrodb/retrodb.env
@@ -1978,6 +1988,8 @@ case "${1:-menu}" in
   patches) patch_download ;;
   patch-apply) patch_apply ;;
   status) header ;;
+  wii-audit) wii_audit ;;
+  wii-metadata-export) wii_metadata_export "${@:2}" ;;
   wii-art) wii_art ;;
   sg1000-audit) sg1000_audit ;;
   saturn-audit) saturn_audit "${@:2}" ;;
