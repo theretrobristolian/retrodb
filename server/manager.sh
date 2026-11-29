@@ -1368,6 +1368,18 @@ saturn_audit() {
   echo '[READY] Sega Saturn available at /library/saturn'
 }
 
+saturn_translation_audit() {
+  local report="$HOME/retrodb-exports/RetroDB-Sega-Saturn.csv"
+  local output="$HOME/retrodb-exports/RetroDB-Sega-Saturn-Translations.csv"
+  mount_ready || return 1
+  [[ -s "$report" ]] || { echo "[STOP] Existing Saturn audit required."; return 1; }
+  sudo python3 "$HERE/saturn_translation_audit.py" --root "$MOUNT/roms/sega/saturn" --audit "$report" --output "$output" \
+    --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json || return 1
+  sudo chown "$(id -un):$(id -gn)" "$output" || return 1
+  chmod 0600 "$output"
+  echo "[READY] $output"
+}
+
 saturn_import() (
   local root="$MOUNT/roms/sega/saturn" rwroot="$PILOT_ROOT/roms/sega/saturn"
   local dat="/var/cache/retrodb/providers/redump/saturn.dat"
@@ -1753,6 +1765,7 @@ case "${1:-menu}" in
   saturn-audit) saturn_audit "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   saturn-import) saturn_import ;;
+  saturn-translations) saturn_translation_audit ;;
   xbox-rename) xbox_rename ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
