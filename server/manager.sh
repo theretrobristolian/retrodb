@@ -1363,7 +1363,15 @@ arcade_completeness() {
       fi
     done
   done
-  ( umask 077; sudo python3 "$HERE/arcade_completeness.py" --root "$root" --dat "$dat" --output "$report" "${sources[@]}" ) || return 1
+  local -a bios_args=()
+  if [[ "$system" == "atomiswave" ]]; then
+    local bios="$MOUNT/recalbox/BIOS/dc/awbios.zip"
+    if ! sudo test -f "$bios" && sudo test -f "$MOUNT/recalbox/bios/dc/awbios.zip"; then
+      bios="$MOUNT/recalbox/bios/dc/awbios.zip"
+    fi
+    bios_args=(--awbios "$bios")
+  fi
+  ( umask 077; sudo python3 "$HERE/arcade_completeness.py" --root "$root" --dat "$dat" --output "$report" "${sources[@]}" "${bios_args[@]}" ) || return 1
   for result in "$report" "${report%.csv}-Outstanding.csv" "${report%.csv}.json"; do
     sudo chown "$(id -un):$(id -gn)" "$result" || return 1
     chmod 0600 "$result" || return 1
