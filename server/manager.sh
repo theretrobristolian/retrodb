@@ -181,6 +181,9 @@ audit_task() {
   if [[ -n "$report" && -r "$report" ]]; then
     count="$(python3 -c 'import csv,sys; f=open(sys.argv[1],encoding="utf-8-sig",newline=""); print(sum(1 for _ in csv.DictReader(f)))' "$report" 2>>"$log" || true)"
   fi
+  if [[ "$label" == Xbox && -z "$count" ]]; then
+    count="$(sed -nE 's/^\[OK\] Xbox catalogue: ([0-9]+) XISOs indexed$/\1/p' "$log" | tail -n 1)"
+  fi
   printf '  %-26s 100%% complete%s | %ss\n' "$label" "${count:+ | $count records}" "$((SECONDS-started))"
 }
 
@@ -207,6 +210,7 @@ export_csv() {
   }
   if sudo test -d "$ps1_root"; then
     audit_task 'PlayStation' "$ps1_csv" audit_ps1_export || return 1
+    if [[ -n "${AUDIT_LOG_DIR:-}" ]]; then AUDIT_COMPLETED_SLUGS+=(playstation); fi
   else
     printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation'
     rm -f "$ps1_csv"
@@ -214,7 +218,12 @@ export_csv() {
   if [[ -n "${AUDIT_LOG_DIR:-}" ]]; then
     local ps2_count
     ps2_count="$(python3 -c 'import csv,sys; f=open(sys.argv[1],encoding="utf-8-sig",newline=""); print(sum(r.get("platform")=="Sony PlayStation 2" for r in csv.DictReader(f)))' "$EXPORT")" || return 1
-    printf '  %-26s Shared match complete | %s records\n' 'PlayStation 2' "$ps2_count"
+    if sudo test -d "$MOUNT/roms/sony/playstation2"; then
+      printf '  %-26s 100%% complete | %s records (shared match)\n' 'PlayStation 2' "$ps2_count"
+      AUDIT_COMPLETED_SLUGS+=(playstation-2)
+    else
+      printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation 2'
+    fi
   fi
   local ps3_csv="$HOME/retrodb-exports/RetroDB-PS3-Audit.csv"
   local ps3_iso="$MOUNT/roms/sony/playstation3/iso"
@@ -234,6 +243,7 @@ export_csv() {
   }
   if sudo test -d "$ps3_iso"; then
     audit_task 'PlayStation 3' "$ps3_csv" audit_ps3_export || return 1
+    if [[ -n "${AUDIT_LOG_DIR:-}" ]]; then AUDIT_COMPLETED_SLUGS+=(playstation-3); fi
   else
     printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation 3'
     rm -f "$ps3_csv"
@@ -269,12 +279,14 @@ export_csv() {
   }
   if sudo test -d "$psp_root"; then
     audit_task 'PlayStation Portable' "$psp_csv" audit_psp_export || return 1
+    if [[ -n "${AUDIT_LOG_DIR:-}" ]]; then AUDIT_COMPLETED_SLUGS+=(playstation-portable); fi
   else
     printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation Portable'
     rm -f "$psp_csv"
   fi
   if sudo test -d "$MOUNT/roms/sony/playstationvita/app"; then
     audit_task 'PlayStation Vita' "$HOME/retrodb-exports/RetroDB-Sony-PlayStation-Vita-Audit.csv" vita_audit || return 1
+    if [[ -n "${AUDIT_LOG_DIR:-}" ]]; then AUDIT_COMPLETED_SLUGS+=(playstation-vita); fi
   else
     printf '  %-26s SKIPPED (collection missing)\n' 'PlayStation Vita'
   fi
@@ -313,6 +325,9 @@ export_csv() {
     'Sega|32X|roms/sega/32x|sega32x_audit|RetroDB-Sega-32X-Audit.csv|x32_csv'
     'Sega|Saturn|roms/sega/saturn|saturn_audit|RetroDB-Sega-Saturn.csv|saturn_csv'
     'Sega|Dreamcast|roms/sega/dreamcast|dreamcast_audit|RetroDB-Sega-Dreamcast.csv|dc_csv'
+    'Sega|Model 2|roms/sega/model2|model2_audit|RetroDB-Sega-Model-2.csv|'
+    'Sega|Model 3|roms/sega/model3|model3_audit|RetroDB-Sega-Model-3.csv|'
+    'Sammy|Atomiswave|roms/sega/atomiswave|atomiswave_audit|RetroDB-Sega-Atomiswave.csv|'
     'Nintendo|GameCube|roms/nintendo/gamecube/iso|gamecube_audit|RetroDB-Nintendo-GameCube.csv|gc_csv'
     'Nintendo|Wii|roms/nintendo/wii|wii_audit|RetroDB-Nintendo-Wii-Audit.csv|wii_csv'
     'Microsoft|Xbox|roms/microsoft/xbox|xbox_audit||'
@@ -325,6 +340,11 @@ export_csv() {
       local report_path=""
       [[ -z "$report" ]] || report_path="$HOME/retrodb-exports/$report"
       audit_task "$name" "$report_path" "$routine" || return 1
+      if [[ -n "${AUDIT_LOG_DIR:-}" ]]; then
+        local slug="${root##*/}"
+        case "$routine" in sega32x_audit) slug=sega-32x ;; gamecube_audit) slug=gamecube ;; esac
+        AUDIT_COMPLETED_SLUGS+=("$slug")
+      fi
       [[ -z "$target" ]] || printf -v "$target" '%s' "$report_path"
     else
       printf '  %-26s SKIPPED (collection missing)\n' "$name"
@@ -366,7 +386,8 @@ sync_gamedb() {
 }
 
 audit() {
-  local AUDIT_LOG_DIR="" AUDIT_LOG_INDEX=0 AUDIT_VERBOSE=0
+  local AUDIT_LOG_DIR="" AUDIT_LOG_INDEX=0 AUDIT_VERBOSE=0 audit_started=$SECONDS
+  local -a AUDIT_COMPLETED_SLUGS=()
   case "${1:-}" in "") ;; --verbose) AUDIT_VERBOSE=1 ;; *) echo 'Usage: retrodb audit [--verbose]' >&2; return 2 ;; esac
   printf '\nRetroDB — Collection audit (read-only)\n'
   mount_ready || { echo 'Audit cancelled: RetroNAS unavailable.' >&2; return 1; }
@@ -379,6 +400,35 @@ audit() {
   audit_task "Collection inventory" "" sudo bash "$HERE/retronas.sh" scan || return 1
   audit_task "PS1 / PS2 RA matching" "" sudo bash "$HERE/retronas.sh" match || return 1
   export_csv || { printf 'Audit incomplete. Logs: %s\n' "$AUDIT_LOG_DIR" >&2; return 1; }
+  audit_section "Dashboard reconciliation"
+  # Use the exact same counting function as the homepage (not CSV row totals).
+  local reconcile_rc=0
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python - "${AUDIT_COMPLETED_SLUGS[@]}" <<'PY' || reconcile_rc=$?
+import sys
+from pathlib import Path
+from sqlalchemy.orm import Session
+from retrodb.cli import load_environment_file
+from retrodb.database import get_engine
+from retrodb.web_ui import platform_counts
+
+load_environment_file(Path("/etc/retrodb/retrodb.env"))
+completed = set(sys.argv[1:])
+with Session(get_engine()) as db:
+    rows = [(p.slug, p.name, int(count)) for p, count in platform_counts(db)]
+populated = [(slug, name, count) for slug, name, count in rows if count]
+missing = [(name, count) for slug, name, count in populated if slug not in completed]
+print(f"  Indexed entries: {sum(count for _, _, count in populated):,}")
+print(f"  Populated systems audited: {sum(slug in completed for slug, _, _ in populated)}/{len(populated)}")
+for name, count in missing:
+    print(f"  [NOT AUDITED] {name}: {count:,} indexed entries")
+if missing:
+    sys.exit(1)
+PY
+  printf '  Elapsed: %ss\n' "$((SECONDS-audit_started))"
+  if (( reconcile_rc != 0 )); then
+    printf '\n[INCOMPLETE] Dashboard reconciliation failed or populated systems were not audited.\n' >&2
+    return "$reconcile_rc"
+  fi
   printf '\n[COMPLETE] Collection audit and workbook ready. ROMs remained read-only.\n'
 }
 
