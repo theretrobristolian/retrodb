@@ -1342,6 +1342,8 @@ saturn_scan() {
 
 arcade_completeness() {
   local system="${1:-}" dat label root candidate batch report result rc=0
+  shift || return 1
+  if (( $# > 1 )) || [[ $# -eq 1 && "$1" != "--force-checksums" ]]; then echo "Usage: retrodb arcade-completeness atomiswave|model2|model3 [--force-checksums]"; return 1; fi
   case "$system" in atomiswave) dat=atomiswave-next.dat; label=Atomiswave ;; model2) dat=model2.dat; label=Model-2 ;; model3) dat=supermodel.dat; label=Model-3 ;; *) echo "Usage: retrodb arcade-completeness atomiswave|model2|model3"; return 1 ;; esac
   dat="/var/cache/retrodb/providers/arcade/$dat"
   mount_ready || return 1
@@ -1371,7 +1373,7 @@ arcade_completeness() {
     fi
     bios_args=(--awbios "$bios")
   fi
-  ( umask 077; sudo python3 "$HERE/arcade_completeness.py" --root "$root" --dat "$dat" --output "$report" "${sources[@]}" "${bios_args[@]}" ) || return 1
+  ( umask 077; sudo python3 "$HERE/arcade_completeness.py" --root "$root" --dat "$dat" --output "$report" "${sources[@]}" "${bios_args[@]}" "$@" ) || return 1
   for result in "$report" "${report%.csv}-Outstanding.csv" "${report%.csv}.json"; do
     sudo chown "$(id -un):$(id -gn)" "$result" || return 1
     chmod 0600 "$result" || return 1
