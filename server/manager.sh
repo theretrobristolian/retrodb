@@ -1262,6 +1262,22 @@ dreamcast_import() {
   local journal_dir="$HOME/retrodb-exports/dreamcast-import-journals"
   local answer source journal rc=0
   mount_ready || return 1
+  local metadata_dir metadata_scan
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-dreamcast || return 1
+  metadata_dir="$(sudo mktemp -d /var/lib/retrodb/dreamcast-preflight.XXXXXX)" || return 1
+  metadata_scan="$metadata_dir/matches.csv"
+  echo '[CHECK] Identifying incoming discs before final naming...'
+  if ! sudo python3 "$HERE/dreamcast_import.py" --incoming "$incoming" --active "$root" --metadata-scan "$metadata_scan"; then
+    sudo rm -f "$metadata_scan"; sudo rmdir "$metadata_dir"; return 1
+  fi
+  sudo chown retrodb:retrodb "$metadata_dir" "$metadata_scan" || return 1
+  sudo chmod 0700 "$metadata_dir" || return 1
+  sudo chmod 0600 "$metadata_scan" || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-dreamcast --audit "$metadata_scan" || echo '[WARN] Release metadata refresh failed; unresolved names will be reviewed.'
+  sudo rm -f "$metadata_scan"
+  sudo rmdir "$metadata_dir"
   sudo python3 "$HERE/dreamcast_import.py" --incoming "$incoming" --active "$root" || return 1
   read -rp 'Type IMPORT DREAMCAST to import eligible staged CHD/GDI releases (no deletion or overwrite): ' answer
   [[ "$answer" == "IMPORT DREAMCAST" ]] || { echo 'Cancelled; no changes made.'; return 0; }
