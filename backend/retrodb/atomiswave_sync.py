@@ -10,12 +10,13 @@ from retrodb.cli import load_environment_file
 from retrodb.database import get_engine
 from retrodb.models import CollectionSource,LibraryItem,Platform
 
-def sync(report,mount):
-    root=mount/"roms/sega/atomiswave"
+def sync(report,mount,system="atomiswave"):
+    platform_name,maker,year={"atomiswave":("Sammy Atomiswave","Sammy",2003),"model2":("Sega Model 2","Sega",1993),"model3":("Sega Model 3","Sega",1996)}[system]
+    root=mount/"roms/sega"/system
     if not os.path.ismount(mount) or not root.is_dir(): raise ValueError("RetroNAS not mounted")
     with report.open(newline="",encoding="utf-8") as f:
         rows=list(csv.DictReader(f))
-    rows=[r for r in rows if r["romset"]!="awbios"]
+    rows=[r for r in rows if r["romset"]!="awbios" and r["status"]!="BIOS_VERIFIED"]
     if not rows: raise ValueError("Empty game inventory; refusing sync")
     paths={}
     for r in rows:
@@ -31,13 +32,13 @@ def sync(report,mount):
         if source is None:
             source=CollectionSource(slug="retronas",name="RetroNAS",root_path=str(mount),read_only=True)
             db.add(source);db.flush()
-        platform=db.scalar(select(Platform).where(Platform.slug=="atomiswave"))
+        platform=db.scalar(select(Platform).where(Platform.slug==system))
         if platform is None:
-            platform=Platform(id=(db.scalar(select(func.max(Platform.id))) or 0)+1,slug="atomiswave",name="Sammy Atomiswave",manufacturer="Sammy",generation=6,release_date=date(2003,4,1))
+            platform=Platform(id=(db.scalar(select(func.max(Platform.id))) or 0)+1,slug=system,name=platform_name,manufacturer=maker,generation=None,release_date=date(year,1,1))
             db.add(platform);db.flush()
         seen=set()
         for r in rows:
-            path="roms/sega/atomiswave/"+r["filename"]
+            path="roms/sega/"+system+"/"+r["filename"]
             seen.add(path)
             item=db.scalar(select(LibraryItem).where(LibraryItem.source_id==source.id,LibraryItem.relative_path==path))
             if item is None:
@@ -53,12 +54,13 @@ def sync(report,mount):
         for item in db.scalars(select(LibraryItem).where(LibraryItem.source_id==source.id,LibraryItem.platform_id==platform.id)):
             if item.relative_path not in seen: item.is_missing=True
         db.commit()
-    print(f"[OK] Atomiswave portal: {len(rows)} game ZIPs indexed; BIOS excluded; no RA matching")
+    print(f"[OK] {system} portal: {len(rows)} game ZIPs indexed; BIOS excluded; no RA matching")
 def main():
     p=argparse.ArgumentParser()
+    p.add_argument("--system",choices=("atomiswave","model2","model3"),default="atomiswave")
     p.add_argument("--audit",type=Path,required=True)
     p.add_argument("--mount-root",type=Path,required=True)
     a=p.parse_args()
     load_environment_file(Path("/etc/retrodb/retrodb.env"))
-    sync(a.audit,a.mount_root)
+    sync(a.audit,a.mount_root,a.system)
 if __name__=="__main__": main()
