@@ -16,7 +16,8 @@ import uuid
 from collections import Counter
 from pathlib import Path
 
-from report_wii_audit import gametdb_titles
+from report_wii_audit import gametdb_titles, split_parts
+from wii_header import disc_id as embedded_id
 
 FOLDER = re.compile(r"^(.+?)\s*\[([A-Z0-9]{6})\]$", re.I)
 ID = re.compile(r"^[A-Z0-9]{6}$")
@@ -105,6 +106,16 @@ def plan(root: Path, gametdb: Path | None = None) -> list[dict[str, str]]:
                 reason = "Empty Wii disc image"
             else:
                 reason = ""
+                for image in images:
+                    try:
+                        if embedded_id(image) != disc_id:
+                            raise ValueError("Embedded disc ID disagrees")
+                        parts = split_parts(image)
+                        if [int(p.suffix[4:]) for p in parts] != list(range(1, len(parts)+1)) or any(p.stat().st_size == 0 for p in parts):
+                            raise ValueError("Invalid split WBFS sequence")
+                    except (OSError, ValueError) as exc:
+                        reason = str(exc)
+                        break
         row = {"status": "REVIEW", "source": folder.name, "target": "",
                "disc_id": disc_id, "reason": reason}
         if not reason:
