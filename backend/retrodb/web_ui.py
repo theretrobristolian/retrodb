@@ -944,7 +944,7 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
 <h2>Hardware specifications</h2><div class="grid">{''.join(field(k,v) for k,v in specs)}</div>
 <h2>Hardware family</h2><div class="grid">
 <div class="card"><div class="eyebrow">Predecessor</div><p>{console_link(profile.get("predecessor"))}</p></div>
-<div class="card"><div class="eyebrow">Successor</div><p>{console_link(profile.get("successor"))}</p></div></div>
+<div class="card"><div class="eyebrow">Successor</div><p>{console_link(profile.get("successor")) if slug != "dreamcast" else "None — Sega's final home console"}</p></div></div>
 <h2>History and revisions</h2><p>{escape(profile.get("revisions","Research in progress."))}</p>
 <h2>Common accessories</h2><p>{escape(profile.get("accessories","Research in progress."))}</p>
 <p class="muted">Curated starting data; exact launch prices, sales, discontinued dates and imagery may be added later.</p>"""
