@@ -148,7 +148,7 @@ def plan(root):
                          p.parent.name.casefold() == target.name.casefold())
             if case_only:
                 siblings = [q for q in target.parent.iterdir() if q.name.casefold() == target.name.casefold()]
-                if siblings != [p.parent] or (target.exists() and not target.samefile(p.parent)):
+                if len(siblings) != 1 or siblings[0].name != p.parent.name:
                     raise ValueError("Distinct case-insensitive destination exists")
                 if set(p.parent.iterdir()) != set(sources):
                     raise ValueError("Case rename requires isolated release")
@@ -180,7 +180,7 @@ def apply_case_only(root, row, record):
     if old.is_symlink() or old.parent.is_symlink() or target.is_symlink():
         raise RuntimeError("Unsafe case-only path")
     siblings = [q for q in old.parent.iterdir() if q.name.casefold() == target.name.casefold()]
-    if siblings != [old] or (target.exists() and not target.samefile(old)):
+    if len(siblings) != 1 or siblings[0].name != old.name:
         raise RuntimeError("Case-only destination collision")
     for src, dst, size, mtime in row["files"]:
         p = root/src
