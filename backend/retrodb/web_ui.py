@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from retrodb.database import get_session
 from retrodb.models import LibraryItem, Platform
-from retrodb.console_profiles import PROFILES
+from retrodb.console_profiles import PROFILES, HARDWARE_NAMES
 from retrodb.providers.gamedb import load as load_gamedb
 
 router = APIRouter(include_in_schema=False)
@@ -876,10 +876,10 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
         return f'<div class="card"><div class="eyebrow">{escape(label)}</div><p>{escape(str(value if value is not None and value != "" else "Not yet documented"))}</p></div>'
     def console_link(other):
         if not other:
-            return '<span class="muted">Not applicable / not documented</span>'
+            return '<span class="muted">None / not applicable</span>'
         target=db.scalar(select(Platform).where(Platform.slug==other))
         if not target:
-            return '<span class="muted">Not catalogued</span>'
+            return escape(HARDWARE_NAMES.get(other, other.replace("-", " ").title())) + ' <span class="muted">(not catalogued)</span>'
         return f'<a href="/consoles/{quote(target.slug)}">{escape(target.name)} →</a>'
     tabs=''.join(f'<a class="pill" style="margin-right:9px;'+
                  ('background:#426da5;color:white;' if tab==key else '')+
@@ -951,8 +951,10 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
 <div class="grid">{field("UK / Europe",profile.get("uk"))}{field("North America",profile.get("us"))}{field("Japan",profile.get("jp"))}</div>
 <h2>Hardware specifications</h2><div class="grid">{''.join(field(k,v) for k,v in specs)}</div>
 <h2>Hardware family</h2><div class="grid">
-<div class="card"><div class="eyebrow">Predecessor</div><p>{console_link(profile.get("predecessor"))}</p></div>
-<div class="card"><div class="eyebrow">Successor</div><p>{console_link(profile.get("successor")) if slug != "dreamcast" else "None — Sega's final home console"}</p></div></div>
+<div class="card"><div class="eyebrow">Predecessor</div><p>{console_link(profile.get("predecessor")) if "predecessor" in profile else "Not yet documented"}</p></div>
+<div class="card"><div class="eyebrow">Successor</div><p>{console_link(profile.get("successor")) if "successor" in profile else "Not yet documented"}</p></div>
+{f'<div class="card"><div class="eyebrow">Host console</div><p>{console_link(profile["host"])}</p></div>' if profile.get("host") else ""}</div>
+{f'<p class="muted">{escape(profile["lineage_note"])}</p>' if profile.get("lineage_note") else ""}
 <h2>History and revisions</h2><p>{escape(profile.get("revisions","Research in progress."))}</p>
 <h2>Common accessories</h2><p>{escape(profile.get("accessories","Research in progress."))}</p>
 <p class="muted">Curated starting data; exact launch prices, sales, discontinued dates and imagery may be added later.</p>"""
