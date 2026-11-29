@@ -11,13 +11,14 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 FIELDS=("filename","romset","title","year","manufacturer","parent","size_bytes","sha256","status","detail")
-def catalogue(path):
+def catalogue(path,system='atomiswave'):
+    drivers={'atomiswave':'dc_atomiswave.cpp','model2':'model2.cpp','model3':'model3.cpp'}
     sets={}
     for _,node in ET.iterparse(path,events=("end",)):
         if node.tag not in ("machine","game"):
             continue
         name=node.get("name","")
-        if node.get("romof")=="awbios" or node.get("sourcefile","").endswith("dc_atomiswave.cpp") or name=="awbios":
+        if node.get("sourcefile","").endswith(drivers[system]) or (system=="atomiswave" and (node.get("romof")=="awbios" or name=="awbios")):
             sets[name]={"title":node.findtext("description",name),"year":node.findtext("year",""),"manufacturer":node.findtext("manufacturer",""),"parent":node.get("cloneof",""),"roms":[dict(r.attrib) for r in node.findall("rom")],"bios":node.get("isbios")=="yes"}
         node.clear()
     return sets
@@ -69,7 +70,7 @@ def inspect(path,sets,cache,reference):
                 elif not game["roms"]:
                     row.update(status="REVIEW",detail="Reference has no ROM entries")
                 else:
-                    row.update(status="BIOS_VERIFIED" if name=="awbios" else "VERIFIED",detail="All required reference ROMs matched; ZIP CRC readable; emulator launch not tested")
+                    row.update(status="BIOS_VERIFIED" if game["bios"] else "VERIFIED",detail="All required reference ROMs matched; ZIP CRC readable; emulator launch not tested")
     except (OSError,ValueError,zipfile.BadZipFile,RuntimeError,NotImplementedError) as exc:
         row.update(status="ERROR",detail=str(exc))
     after=path.stat()
@@ -82,6 +83,7 @@ def inspect(path,sets,cache,reference):
 
 def main():
     p=argparse.ArgumentParser()
+    p.add_argument("--system",choices=("atomiswave","model2","model3"),default="atomiswave")
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--xml",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
@@ -89,9 +91,9 @@ def main():
     p.add_argument("--force",action="store_true")
     a=p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink(): p.error("Invalid collection root")
-    sets=catalogue(a.xml)
-    if not sets or "awbios" not in sets: p.error("MAME XML lacks Atomiswave catalogue")
-    with a.xml.open("rb") as f: reference=hashlib.file_digest(f,"sha256").hexdigest()
+    sets=catalogue(a.xml,a.system)
+    if not sets or (a.system=="atomiswave" and "awbios" not in sets): p.error("MAME XML lacks requested system catalogue")
+    with a.xml.open("rb") as f: reference=a.system+":v2:"+hashlib.file_digest(f,"sha256").hexdigest()
     a.cache.parent.mkdir(parents=True,exist_ok=True)
     rows=[]; hits=0
     with sqlite3.connect(a.cache) as c:
@@ -106,5 +108,5 @@ def main():
     with tmp.open("w",newline="",encoding="utf-8") as f:
         w=csv.DictWriter(f,FIELDS);w.writeheader();w.writerows(rows)
     os.replace(tmp,a.output)
-    print(f"[OK] Atomiswave: {len(rows)} ZIPs; {hits} cached, {len(rows)-hits} inspected; ROMs unchanged")
+    print(f"[OK] {a.system}: {len(rows)} ZIPs; {hits} cached, {len(rows)-hits} inspected; ROMs unchanged")
 if __name__=="__main__": main()
