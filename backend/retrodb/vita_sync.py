@@ -22,7 +22,7 @@ CACHE = Path("/var/lib/retrodb/reports/vita.json")
 def safe_file(path, root):
     return (path.is_file() and not path.is_symlink() and
             path.resolve().is_relative_to(root.resolve()) and
-            not any(p.is_symlink() for p in path.relative_to(root).parents if p != Path(".")))
+            not any((root/p).is_symlink() for p in path.relative_to(root).parents if p != Path(".")))
 
 def read_sfo(path):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024*1024:
@@ -53,6 +53,12 @@ def region(ident):
     return {"PCSA":"North America","PCSE":"North America","PCSB":"Europe","PCSF":"Europe",
             "PCSC":"Japan","PCSG":"Japan","PCSD":"Asia","PCSH":"Asia"}.get(prefix,"Unknown")
 
+def firmware_version(value):
+    if isinstance(value, int):
+        h = f"{value:08x}"
+        return f"{int(h[:2]):d}.{h[2:4]}" if h[:4].isdigit() else h
+    return str(value or "")
+
 def directory_size(path):
     total = 0
     def fail(exc):
@@ -80,7 +86,7 @@ def scan(root):
         if path.is_symlink() or not path.is_dir() or path.name.startswith("."):
             continue
         ident = path.name.upper()
-        row = dict(title_id=ident, title=ident, region=region(ident), version="", update_version="",
+        row = dict(folder=path.name, title_id=ident, title=ident, region=region(ident), version="", update_version="",
                    category="", firmware="", dlc_count=0, size_bytes=0, icon=False,
                    pstv="Not verified", vita3k="Not verified", status="REVIEW", issues="")
         issues = []
@@ -90,7 +96,7 @@ def scan(root):
             embedded = str(data.get("TITLE_ID", "")).upper()
             row.update(title=str(data.get("TITLE") or data.get("STITLE") or ident).strip(),
                        version=str(data.get("APP_VER","")), category=str(data.get("CATEGORY","")),
-                       firmware=str(data.get("PSP2_SYSTEM_VER","")))
+                       firmware=firmware_version(data.get("PSP2_SYSTEM_VER")))
             if embedded != ident or not TITLE_ID.fullmatch(ident):
                 issues.append("Title ID mismatch or nonstandard ID")
             if not (path/"eboot.bin").is_file() or (path/"eboot.bin").is_symlink():
@@ -148,8 +154,8 @@ def sync(mount, report):
         seen = set()
         by_id = {}
         for row in rows:
-            path = next((p for p in (root/"app").iterdir() if p.name == row["title_id"]), None)
-            if path is None or not path.is_dir() or path.is_symlink():
+            path = root/"app"/row["folder"]
+            if not path.is_dir() or path.is_symlink():
                 continue
             relative = (ROOT/"app"/path.name).as_posix()
             seen.add(relative)
