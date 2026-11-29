@@ -56,6 +56,7 @@ def main():
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--dat",type=Path,required=True)
     p.add_argument("--apply",action="store_true")
+    p.add_argument("--archive-legacy",action="store_true")
     a=p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Unsafe root")
@@ -71,7 +72,15 @@ def main():
         action="IDENTICAL" if previous==h else "REPLACE" if old else "ADD"
         plan.append((filename,action,previous,h))
         print("[PLAN]",action,filename,flush=True)
-    print("[SUMMARY]",len(plan),"verified targets; non-target root ZIPs remain untouched")
+    legacy=[]
+    if a.archive_legacy:
+        target_names={n.casefold()+".zip" for n in hashes}
+        for old in sorted(a.root.iterdir()):
+            if old.suffix.lower()!=".zip" or old.name.casefold() in target_names: continue
+            if old.is_symlink() or not old.is_file(): raise ValueError("Unsafe legacy archive: "+old.name)
+            legacy.append((old.name,sha256(old)))
+            print("[PLAN] LEGACY",old.name,flush=True)
+    print("[SUMMARY]",len(plan),"verified targets;",len(legacy),"legacy ZIPs to retain separately")
     if not a.apply:return
     # Copy via exclusive creation, keep staging intact for recovery/retry.
     # Archive originals before publication; restore on ordinary failure.
@@ -85,7 +94,7 @@ def main():
         with journal.open("a",encoding="utf-8") as f:
             f.write(json.dumps(entry)+"\n");f.flush();os.fsync(f.fileno())
     import shutil
-    log(state="planned",targets=plan)
+    log(state="planned",targets=plan,legacy=legacy)
     for filename,action,previous,h in plan:
         if action=="IDENTICAL":continue
         dst=a.root/filename
@@ -120,6 +129,23 @@ def main():
             if moved and not dst.exists():backup.rename(dst)
             raise
         print("[DONE]",action,filename,flush=True)
+    # Only archive non-targets after every verified target is published.
+    if legacy:
+        legacy_root=a.root/"z-legacy"
+        if legacy_root.is_symlink(): raise ValueError("Unsafe legacy directory")
+        legacy_root.mkdir(exist_ok=True)
+        legacy_batch=legacy_root/batch.name
+        legacy_batch.mkdir()
+        for filename,h in legacy:
+            old=a.root/filename
+            if old.is_symlink() or not old.is_file() or sha256(old)!=h:
+                raise ValueError("Legacy source changed: "+filename)
+            dest=legacy_batch/filename
+            log(state="legacy_planned",filename=filename,sha256=h,destination=str(dest.relative_to(a.root)))
+            old.rename(dest)
+            if sha256(dest)!=h: raise ValueError("Legacy archive checksum mismatch: "+filename)
+            log(state="legacy_archived",filename=filename,sha256=h)
+            print("[LEGACY]",filename,flush=True)
     log(state="complete")
     print("[READY]",batch,"| verified staging and all unresolved originals retained")
 
