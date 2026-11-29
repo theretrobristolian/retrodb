@@ -1300,6 +1300,10 @@ dreamcast_audit() {
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
     -m retrodb.dreamcast_sync --audit "$staged" --mount-root "$MOUNT" || rc=$?
+  if (( rc == 0 )); then
+    sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+      -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-dreamcast --audit "$staged" || echo '[WARN] Optional Dreamcast release metadata refresh failed.'
+  fi
   sudo rm -f "$staged"
   (( rc == 0 )) || return "$rc"
   echo "[READY] $report"
@@ -2018,6 +2022,8 @@ case "${1:-menu}" in
   patches) patch_download ;;
   patch-apply) patch_apply ;;
   status) header ;;
+  dreamcast-audit) dreamcast_audit ;;
+  dreamcast-rename) dreamcast_rename ;;
   dreamcast-import) dreamcast_import ;;
   wii-audit) wii_audit ;;
   wii-metadata-export) wii_metadata_export "${@:2}" ;;
