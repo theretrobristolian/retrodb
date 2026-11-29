@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shlex
 import stat
+from dreamcast_release_names import ReleaseNames
 
 REGION = re.compile(r"\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom)(?:\s*,\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom))*\)", re.I)
 
@@ -87,6 +88,7 @@ def descriptors(folder):
 
 
 def plan(root):
+    resolver = ReleaseNames()
     candidates = list(discover(root))
     parent_counts = collections.Counter(p.parent for p in candidates)
     gdi_counts = collections.Counter(p.parent for p in candidates if p.suffix.lower() == ".gdi")
@@ -101,6 +103,11 @@ def plan(root):
             if p.stat().st_size == 0:
                 raise ValueError("Empty image")
             title = canonical(p.stem)
+            if fmt == "gdi":
+                tracks(p)
+            title, evidence, _, _ = resolver.resolve(p, title)
+            title = canonical(title)
+            row["reason"] = evidence
             target = root / fmt / title
             dest = target / (title+"."+fmt)
             row["destination"] = dest.relative_to(root).as_posix()
