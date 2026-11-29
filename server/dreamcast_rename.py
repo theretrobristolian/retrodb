@@ -20,7 +20,7 @@ def canonical(stem):
     # Clean legacy importer names; collisions remain for manual review.
     stem = re.sub(r"\s+\(v\d+(?:\.\d+)+\)(?=\s|$)", "", stem, flags=re.I)
     stem = re.sub(r"\s*\[\d+S\](?=\s|$)", "", stem, flags=re.I).strip()
-    if not REGION.search(stem):
+    if not REGION.search(stem) and not ("(Region Unknown)" in stem and re.search(r"\b(?:patch|region-free)\b", stem, re.I)):
         raise ValueError("No explicit region; requires catalogue or manual identification")
     if re.search(r'[<>:"/\\|?*\x00-\x1f]', stem) or stem.endswith((".", " ")):
         raise ValueError("Unsafe Windows filename")
