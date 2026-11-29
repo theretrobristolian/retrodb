@@ -189,7 +189,15 @@ def apply(root, rows, journal):
                     record(event="rollback", source=dst, destination=src)
                 target.rmdir()
                 raise
-            # Leave old empty source directories in place intentionally.
+            # Remove only the now-empty source game directory, never a format root.
+            old_parent = (root / row["source"]).parent
+            protected = {root, root / "gdi", root / "chd"}
+            if old_parent not in protected and old_parent != target and not old_parent.is_symlink():
+                try:
+                    old_parent.rmdir()
+                    record(event="remove_empty_directory", source=str(old_parent.relative_to(root)))
+                except OSError as exc:
+                    print("[INFO] Source directory retained:", old_parent, str(exc))
 
 
 def main():
