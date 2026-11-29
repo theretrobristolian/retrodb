@@ -1370,7 +1370,10 @@ saturn_audit() {
 
 saturn_rename() {
   local root="$MOUNT/roms/sega/saturn" rwroot="$PILOT_ROOT/roms/sega/saturn"
-  local journal_dir="$HOME/retrodb-exports/saturn-rename-journals" answer source journal plan rc=0
+  local journal_dir="$HOME/retrodb-exports/saturn-rename-journals" answer source journal plan results rc=0
+  local report="$HOME/retrodb-exports/RetroDB-Sega-Saturn.csv"
+  local actions="$HOME/retrodb-exports/RetroDB-Sega-Saturn-Actions.csv"
+  local staged="/var/lib/retrodb/reports/saturn-portal-sync.csv"
   mount_ready || return 1
   saturn_catalogue || return 1
   plan="$(sudo mktemp /var/tmp/retrodb-saturn-plan.XXXXXXXX)" || return 1
@@ -1389,12 +1392,26 @@ saturn_rename() {
   journal="$journal_dir/merge-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
   sudo mount -t cifs "$source" "$PILOT_ROOT" \
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || { sudo rm -f "$plan"; return 1; }
-  ( umask 077; saturn_scan "$rwroot" apply --journal "$journal" --plan "$plan" --confirm "RENAME SATURN" ) || rc=$?
+  results="${journal%.jsonl}-results.json"
+  ( umask 077; saturn_scan "$rwroot" apply --journal "$journal" --plan "$plan" --rename-results "$results" --confirm "RENAME SATURN" ) || rc=$?
   sudo rm -f "$plan"
   sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
   echo "[INFO] Saturn journal: $journal"
   (( rc == 0 )) || return "$rc"
-  saturn_audit
+  if [[ ! -f "$report" ]]; then
+    echo "[WARNING] No existing full audit; run retrodb saturn-audit explicitly to refresh reports."
+    return 0
+  fi
+  saturn_scan "$root" audit --refresh-renames "$results" --output "$report" --actions "$actions" || { echo "[WARNING] Renames completed; report refresh failed. Run explicit Saturn audit."; return 1; }
+  sudo chown "$(id -un):$(id -gn)" "$report" "$actions" || return 1
+  chmod 0600 "$report" "$actions"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.saturn_sync --audit "$staged" --mount-root "$MOUNT" || rc=$?
+  sudo rm -f "$staged"
+  (( rc == 0 )) || return "$rc"
+  echo "[OK] Rename reports and portal refreshed without another ROM audit."
 }
 
 megacd_rename() {
