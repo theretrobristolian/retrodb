@@ -16,6 +16,9 @@ REGION = re.compile(r"\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|G
 def canonical(stem):
     """Conservative Redump-style formatting; never invent a region or edition."""
     stem = stem.strip()
+    # Clean legacy importer names; collisions remain for manual review.
+    stem = re.sub(r"\s+\(v\d+(?:\.\d+)+\)(?=\s|$)", "", stem, flags=re.I)
+    stem = re.sub(r"\s*\[\d+S\](?=\s|$)", "", stem, flags=re.I).strip()
     if not REGION.search(stem):
         raise ValueError("No explicit region; requires catalogue or manual identification")
     if re.search(r'[<>:"/\\|?*\x00-\x1f]', stem) or stem.endswith((".", " ")):
