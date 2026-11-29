@@ -2,6 +2,7 @@
 """Preview and move isolated Dreamcast releases from staging into the active library."""
 import argparse
 import collections
+import errno
 import hashlib
 import json
 import os
@@ -143,6 +144,27 @@ def apply(incoming, active, rows, journal):
                     record(event="rollback", source=str(q), destination=str(p))
                 target.rmdir()
                 raise
+
+        # Clean up previous and current imports, deepest folders first.
+        # rmdir is atomic and refuses non-empty directories, including hidden
+        # files. Never remove incoming itself or follow symbolic links.
+        removed = 0
+        for folder, dirs, files in os.walk(incoming, topdown=False, followlinks=False):
+            directory = Path(folder)
+            if directory == incoming or directory.is_symlink():
+                continue
+            if not directory.resolve().is_relative_to(incoming.resolve()):
+                continue
+            try:
+                directory.rmdir()
+            except OSError as exc:
+                if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                    print("[WARN] Incoming directory retained:", directory, str(exc), flush=True)
+            else:
+                record(event="remove_empty_directory", source=str(directory.relative_to(incoming)))
+                print("[REMOVED EMPTY]", directory.relative_to(incoming), flush=True)
+                removed += 1
+        print(f"[CLEANUP] Removed {removed} empty incoming directories", flush=True)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
