@@ -11,6 +11,7 @@ import re
 import shlex
 
 from dreamcast_rename import canonical, regular, tracks
+from dreamcast_release_names import ReleaseNames
 
 def digest(path):
     with path.open("rb") as handle:
@@ -56,6 +57,7 @@ def inspect_gdi(path):
 
 def plan(incoming, active):
     rows = []
+    resolver = ReleaseNames()
     if not incoming.is_dir() or incoming.is_symlink() or not active.is_dir() or active.is_symlink():
         raise ValueError(f"Incoming or active Dreamcast directory unavailable: {incoming} (exists={incoming.is_dir()}), {active} (exists={active.is_dir()})")
     for folder, dirs, files in os.walk(incoming, followlinks=False):
@@ -81,6 +83,8 @@ def plan(incoming, active):
                 else:
                     raise ValueError("CUE/CDI import not implemented; retained for review")
                 title = title_for(image)
+                title, evidence, _, _ = resolver.resolve(image, title)
+                title = canonical(title)
                 dest = active / fmt / title
                 row["destination"] = str(dest.relative_to(active))
                 if any(p.is_symlink() for p in (dest, dest.parent)):
@@ -89,7 +93,7 @@ def plan(incoming, active):
                     raise ValueError("Destination already exists; no overwrite")
                 row["files"] = [(str(x.relative_to(incoming)), title + "." + fmt if x == image else x.name, x.stat().st_size, x.stat().st_mtime_ns) for x in members]
                 row["status"] = "PROPOSED"
-                row["reason"] = "Structural validation only; dump provenance not verified"
+                row["reason"] = evidence + "; full dump provenance not verified"
             except (OSError, ValueError, UnicodeError) as exc:
                 row["reason"] = str(exc)
     counts = collections.Counter(r["destination"].casefold() for r in rows if r["status"] == "PROPOSED")
