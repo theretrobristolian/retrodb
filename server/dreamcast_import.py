@@ -16,17 +16,27 @@ def digest(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 def title_for(path):
-    stem = path.stem
-    # TOSEC metadata is useful for distinguishing revisions and patches.
-    # Remove only explicit redundant verified-dump marker; preserve variants.
+    stem = path.stem.strip()
+    # Recognise the full TOSEC grammar rather than stripping arbitrary tags.
+    match = re.fullmatch(r"(.+?)\s+v(\d+(?:\.\d+)+)\s*\((\d{4}(?:-\d{2}(?:-\d{2})?)?)\)\s*\(([^()]+)\)\s*\(([^()]+)\)(.*)", stem, re.I)
+    if match:
+        title, version, year, publisher, region, tail = match.groups()
+        aliases = {"US":"USA","USA":"USA","EU":"Europe","EUR":"Europe","JP":"Japan","JPN":"Japan","WORLD":"World","AU":"Australia","BR":"Brazil","ASIA":"Asia","KR":"Korea"}
+        tokens = re.split(r"[-,/]", region)
+        mapped = [aliases.get(x.strip().upper()) for x in tokens]
+        if all(mapped):
+            # Preserve all edition/patch/disc qualifiers and the revision.
+            # Remove only the verified-dump marker, not bad-dump or hack tags.
+            tail = re.sub(r"\[!\]", "", tail).strip()
+            tail = re.sub(r"\)\s*\(", ") (", tail)
+            tail = re.sub(r"\]\s*\[", "] [", tail)
+            return canonical(f"{title.strip()} ({', '.join(dict.fromkeys(mapped))}) (v{version})" + (" " + tail if tail else ""))
     stem = re.sub(r"\s*\[!\]$", "", stem)
     aliases = {"US":"USA","EU":"Europe","EUR":"Europe","JP":"Japan","JPN":"Japan"}
     stem = re.sub(r"\((US|EU|EUR|JP|JPN)\)", lambda m: "(" + aliases[m[1].upper()] + ")", stem, flags=re.I)
     stem = re.sub(r"\)\(", ") (", stem)
-    # Keep original metadata if no authoritative catalogue is available.
-    if not re.search(r"\((USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom)(?:, [^)]*)?\)", stem, re.I):
-        raise ValueError("No explicit region in descriptor name")
     return canonical(stem)
+
 
 def inspect_gdi(path):
     names = tracks(path)
@@ -46,7 +56,7 @@ def inspect_gdi(path):
 def plan(incoming, active):
     rows = []
     if not incoming.is_dir() or incoming.is_symlink() or not active.is_dir() or active.is_symlink():
-        raise ValueError("Incoming or active Dreamcast directory unavailable")
+        raise ValueError(f"Incoming or active Dreamcast directory unavailable: {incoming} (exists={incoming.is_dir()}), {active} (exists={active.is_dir()})")
     for folder, dirs, files in os.walk(incoming, followlinks=False):
         parent = Path(folder)
         dirs[:] = sorted(d for d in dirs if not (parent/d).is_symlink() and not d.startswith((".", "OLD_", "NEW_")))
