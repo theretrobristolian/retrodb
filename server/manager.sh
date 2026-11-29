@@ -1254,6 +1254,34 @@ dreamcast_rename() {
   dreamcast_audit
 }
 
+dreamcast_import() {
+  local root="$MOUNT/roms/sega/dreamcast"
+  local incoming="$MOUNT/roms/staging/sega/dreamcast/incoming"
+  local rwroot="$PILOT_ROOT/roms/sega/dreamcast"
+  local rwincoming="$PILOT_ROOT/roms/staging/sega/dreamcast/incoming"
+  local journal_dir="$HOME/retrodb-exports/dreamcast-import-journals"
+  local answer source journal rc=0
+  mount_ready || return 1
+  sudo python3 "$HERE/dreamcast_import.py" --incoming "$incoming" --active "$root" || return 1
+  read -rp 'Type IMPORT DREAMCAST to import eligible staged CHD/GDI releases (no deletion or overwrite): ' answer
+  [[ "$answer" == "IMPORT DREAMCAST" ]] || { echo 'Cancelled; no changes made.'; return 0; }
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then
+    echo '[STOP] Temporary writable mount already active.'
+    return 1
+  fi
+  mkdir -p -m 0700 "$journal_dir" || return 1
+  journal="$journal_dir/import-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  ( umask 077; sudo python3 "$HERE/dreamcast_import.py" --incoming "$rwincoming" --active "$rwroot" --journal "$journal" --apply ) || rc=$?
+  sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
+  echo "[INFO] Dreamcast import journal: $journal"
+  (( rc == 0 )) || { echo '[STOP] Inspect journal before retrying.'; return "$rc"; }
+  dreamcast_audit
+}
+
 dreamcast_audit() {
   local root="$MOUNT/roms/sega/dreamcast"
   local report="$HOME/retrodb-exports/RetroDB-Sega-Dreamcast.csv"
@@ -1957,6 +1985,7 @@ menu() {
         echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
         echo ' 11) Sega Saturn - Verified naming and BIN/CUE organisation (preview first)'
         echo ' 12) Sega Saturn - Import root ZIPs (verified merge; retain archives)'
+        echo ' 13) Sega Dreamcast - Import staged GDI/CHD releases (preview first)'
         read -rp 'Platform: ' platform_choice
         case "$platform_choice" in
           1) run ps1_rename_all ;;
@@ -1971,6 +2000,7 @@ menu() {
           10) run xbox_rename ;;
           11) run saturn_rename ;;
           12) run saturn_import ;;
+          13) run dreamcast_import ;;
           *) echo 'Cancelled' ;;
         esac
         pause ;;
@@ -1988,6 +2018,7 @@ case "${1:-menu}" in
   patches) patch_download ;;
   patch-apply) patch_apply ;;
   status) header ;;
+  dreamcast-import) dreamcast_import ;;
   wii-audit) wii_audit ;;
   wii-metadata-export) wii_metadata_export "${@:2}" ;;
   wii-art) wii_art ;;
