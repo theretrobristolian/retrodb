@@ -1368,6 +1368,33 @@ saturn_audit() {
   echo '[READY] Sega Saturn available at /library/saturn'
 }
 
+saturn_import() (
+  local root="$MOUNT/roms/sega/saturn" rwroot="$PILOT_ROOT/roms/sega/saturn"
+  local dat="/var/cache/retrodb/providers/redump/saturn.dat"
+  local catalogue="/var/cache/retrodb/providers/retroachievements/saturn.json"
+  local journal_dir="$HOME/retrodb-exports/saturn-import-journals" source answer journal rc=0
+  mount_ready || return 1
+  saturn_catalogue || return 1
+  sudo test -s "$dat" || { echo "[STOP] Saturn Redump DAT required."; return 1; }
+  sudo python3 "$HERE/saturn_import.py" --root "$root" --redump-dat "$dat" --ra-catalogue "$catalogue" || return 1
+  read -rp 'Type IMPORT SATURN to verify and import root ZIPs (original ZIPs retained): ' answer
+  [[ "$answer" == "IMPORT SATURN" ]] || return 0
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active.'; return 1; fi
+  mkdir -p -m 0700 "$journal_dir" || return 1
+  journal="$journal_dir/import-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  trap 'sudo umount "$PILOT_ROOT" || echo "[STOP] Writable mount still active."' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  ( umask 077; sudo python3 "$HERE/saturn_import.py" --root "$rwroot" --redump-dat "$dat" --ra-catalogue "$catalogue" --journal "$journal" --apply ) || rc=$?
+  echo "[INFO] Import journal: $journal"
+  echo "[INFO] Run retrodb saturn-audit explicitly to refresh collection reports."
+  return "$rc"
+)
+
 saturn_rename() {
   local root="$MOUNT/roms/sega/saturn" rwroot="$PILOT_ROOT/roms/sega/saturn"
   local journal_dir="$HOME/retrodb-exports/saturn-rename-journals" answer source journal plan results rc=0
@@ -1690,6 +1717,7 @@ menu() {
         echo '  9) Microsoft Xbox - Import archives to XISO (preview first)'
         echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
         echo ' 11) Sega Saturn - Verified naming and BIN/CUE organisation (preview first)'
+        echo ' 12) Sega Saturn - Import root ZIPs (verified merge; retain archives)'
         read -rp 'Platform: ' platform_choice
         case "$platform_choice" in
           1) run ps1_rename_all ;;
@@ -1703,6 +1731,7 @@ menu() {
           9) run xbox_import ;;
           10) run xbox_rename ;;
           11) run saturn_rename ;;
+          12) run saturn_import ;;
           *) echo 'Cancelled' ;;
         esac
         pause ;;
@@ -1723,6 +1752,7 @@ case "${1:-menu}" in
   wii-art) wii_art ;;
   saturn-audit) saturn_audit "${@:2}" ;;
   saturn-rename) saturn_rename ;;
+  saturn-import) saturn_import ;;
   xbox-rename) xbox_rename ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
