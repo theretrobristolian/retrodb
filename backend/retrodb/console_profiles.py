@@ -475,3 +475,36 @@ PROFILES["model3"] = {
         ]
     ]
 }
+
+
+PROFILES["dreamcast"] = {
+    "uk": "14 October 1999",
+    "jp": "27 November 1998",
+    "us": "9 September 1999",
+    "predecessor": "saturn",
+    "successor": None,
+    "generation": "Sixth",
+    "overview": "Sega's final home console introduced built-in modem connectivity, GD-ROM media, analogue controls and the Visual Memory Unit. Sega discontinued console production in 2001 and moved to third-party software publishing. RetroDB indexes GDI and CHD images and verifies RetroAchievements hashes independently of full disc preservation checks.",
+    "cpu": "Hitachi SH-4 32-bit RISC, 200 MHz",
+    "gpu": "NEC / VideoLogic PowerVR2 (CLX2), 100 MHz; tile-based deferred rendering",
+    "memory": "16 MiB main RAM, 8 MiB video RAM, 2 MiB sound RAM",
+    "media": "GD-ROM (approximately 1 GB), CD-ROM / MIL-CD on compatible revisions, audio CD",
+    "video": "Composite, RGB SCART, S-Video and 31 kHz VGA (480p) with compatible cables and games; PAL/NTSC timing varies",
+    "audio": "Yamaha AICA with ARM7 sound CPU, 64 sound channels, analogue stereo output",
+    "ports": "Four controller ports, AV output, serial port, removable modem interface; 33.6 or 56 kbps modem depending on region",
+    "storage": "VMU (128 KiB flash, 200 user save blocks), third-party memory cards; no stock internal hard drive",
+    "revisions": "VA0, VA1 and VA2/VA2.1 motherboard families. Optical drive interfaces, voltage and MIL-CD support vary. Identify the actual board before installing an optical drive emulator.",
+    "accessories": "Controller, Visual Memory Unit (VMU), vibration pack, keyboard, mouse, arcade stick, racing wheel, fishing controller, CRT light gun, VGA box, broadband adapter and microphone.",
+    "guides": [
+        "Check motherboard and drive interface compatibility before choosing GDEMU or another optical drive emulator",
+        "Preserve original GDI track files and descriptor; use CHD as an optional compressed representation",
+        "Check VGA, RGB and light gun compatibility for each release",
+        "Verify the local RetroAchievements hash separately from full Redump or TOSEC track checksums",
+        "Back up VMU saves and check community online service compatibility"
+    ],
+    "sources": [
+        ["Sega hardware history", "https://www.sega.jp/history/hard/dreamcast/"],
+        ["Dreamcast architecture", "https://www.copetti.org/writings/consoles/dreamcast/"],
+        ["Dreamcast hardware reference", "https://retrotechwiki.com/Sega_Dreamcast"]
+    ]
+}
