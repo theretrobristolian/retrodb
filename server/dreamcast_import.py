@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Preview and move isolated Dreamcast releases from staging into the active library."""
+import argparse
+import collections
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+
+from dreamcast_rename import canonical, regular, tracks
+
+def digest(path):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+def title_for(path):
+    stem = path.stem
+    # TOSEC metadata is useful for distinguishing revisions and patches.
+    # Remove only explicit redundant verified-dump marker; preserve variants.
+    stem = re.sub(r"\s*\[!\]$", "", stem)
+    aliases = {"US":"USA","EU":"Europe","EUR":"Europe","JP":"Japan","JPN":"Japan"}
+    stem = re.sub(r"\((US|EU|EUR|JP|JPN)\)", lambda m: "(" + aliases[m[1].upper()] + ")", stem, flags=re.I)
+    stem = re.sub(r"\)\(", ") (", stem)
+    # Keep original metadata if no authoritative catalogue is available.
+    if not re.search(r"\((USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom)(?:, [^)]*)?\)", stem, re.I):
+        raise ValueError("No explicit region in descriptor name")
+    return canonical(stem)
+
+def inspect_gdi(path):
+    names = tracks(path)
+    lines = path.read_text(encoding="utf-8-sig").splitlines()[1:]
+    previous = -1
+    for line, name in zip(lines, names):
+        n, lba, kind, sector, _, offset = shlex.split(line)
+        lba, kind, sector, offset = map(int, (lba, kind, sector, offset))
+        if lba <= previous or kind not in (0, 4) or sector not in (2048, 2352):
+            raise ValueError("Unexpected GDI track layout")
+        size = (path.parent / name).stat().st_size
+        if offset >= size or (size-offset) % sector:
+            raise ValueError("Track size not aligned to declared sector size: " + name)
+        previous = lba
+    return [path, *(path.parent / n for n in names)]
+
+def plan(incoming, active):
+    rows = []
+    if not incoming.is_dir() or incoming.is_symlink() or not active.is_dir() or active.is_symlink():
+        raise ValueError("Incoming or active Dreamcast directory unavailable")
+    for folder, dirs, files in os.walk(incoming, followlinks=False):
+        parent = Path(folder)
+        dirs[:] = sorted(d for d in dirs if not (parent/d).is_symlink() and not d.startswith((".", "OLD_", "NEW_")))
+        images = [parent/f for f in sorted(files) if Path(f).suffix.lower() in (".gdi", ".chd", ".cue", ".cdi")]
+        for image in images:
+            row = dict(source=str(image.relative_to(incoming)), status="REVIEW", reason="", destination="", files=[])
+            rows.append(row)
+            try:
+                if not regular(image):
+                    raise ValueError("Unsafe descriptor")
+                fmt = image.suffix.lower()[1:]
+                if fmt == "gdi":
+                    members = inspect_gdi(image)
+                    if len(images) != 1 or set(parent.iterdir()) != set(members):
+                        raise ValueError("GDI directory contains extra files; isolate release first")
+                elif fmt == "chd":
+                    with image.open("rb") as f:
+                        if f.read(8) != b"MComprHD":
+                            raise ValueError("Invalid CHD header")
+                    members = [image]
+                else:
+                    raise ValueError("CUE/CDI import not implemented; retained for review")
+                title = title_for(image)
+                dest = active / fmt / title
+                row["destination"] = str(dest.relative_to(active))
+                if any(p.is_symlink() for p in (dest, dest.parent)):
+                    raise ValueError("Unsafe destination")
+                if dest.parent.exists() and any(x.name.casefold() == dest.name.casefold() for x in dest.parent.iterdir()):
+                    raise ValueError("Destination already exists; no overwrite")
+                row["files"] = [(str(x.relative_to(incoming)), title + "." + fmt if x == image else x.name, x.stat().st_size, x.stat().st_mtime_ns) for x in members]
+                row["status"] = "PROPOSED"
+                row["reason"] = "Structural validation only; dump provenance not verified"
+            except (OSError, ValueError, UnicodeError) as exc:
+                row["reason"] = str(exc)
+    counts = collections.Counter(r["destination"].casefold() for r in rows if r["status"] == "PROPOSED")
+    for r in rows:
+        if r["status"] == "PROPOSED" and counts[r["destination"].casefold()] > 1:
+            r.update(status="REVIEW", reason="Multiple incoming releases target same destination")
+    return rows
+
+def apply(incoming, active, rows, journal):
+    with journal.open("x", encoding="utf-8") as log:
+        def record(**event):
+            log.write(json.dumps(event) + "\n")
+            log.flush()
+            os.fsync(log.fileno())
+        for row in rows:
+            if row["status"] != "PROPOSED":
+                continue
+            target = active / row["destination"]
+            if target.parent.is_symlink():
+                raise ValueError("Unsafe destination parent")
+            target.parent.mkdir(exist_ok=True)
+            hashes = {}
+            for src, dst, size, mtime in row["files"]:
+                p = incoming / src
+                if not regular(p) or not p.resolve().is_relative_to(incoming.resolve()) or (p.stat().st_size,p.stat().st_mtime_ns)!=(size,mtime):
+                    raise ValueError("Source changed: " + src)
+                hashes[src] = digest(p)
+            if any(x.name.casefold() == target.name.casefold() for x in target.parent.iterdir()):
+                raise ValueError("Destination occupied")
+            record(event="begin", source=row["source"], target=str(target), files=row["files"], sha256=hashes)
+            target.mkdir()
+            moved = []
+            try:
+                for src,dst,_,_ in reversed(row["files"]):
+                    p, q = incoming/src, target/dst
+                    if q.exists() or q.is_symlink():
+                        raise ValueError("Destination occupied")
+                    p.rename(q)
+                    moved.append((p,q))
+                    record(event="move", source=str(p), destination=str(q))
+                    if digest(q) != hashes[src]:
+                        raise ValueError("SHA256 mismatch after move")
+                if target.parent.name == "gdi":
+                    inspect_gdi(target / row["files"][0][1])
+                record(event="complete", target=str(target))
+                print("[IMPORTED]", target, flush=True)
+            except BaseException:
+                for p,q in reversed(moved):
+                    if p.exists() or p.is_symlink():
+                        raise RuntimeError("Rollback collision; inspect journal")
+                    q.rename(p)
+                    record(event="rollback", source=str(q), destination=str(p))
+                target.rmdir()
+                raise
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--incoming", type=Path, required=True)
+    parser.add_argument("--active", type=Path, required=True)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--journal", type=Path)
+    args = parser.parse_args()
+    rows = plan(args.incoming, args.active)
+    for r in rows:
+        print(r["status"], r["source"], "->", r["destination"], r["reason"])
+    print("[SUMMARY]", dict(collections.Counter(r["status"] for r in rows)))
+    if args.apply:
+        if not args.journal:
+            parser.error("Journal required")
+        apply(args.incoming, args.active, rows, args.journal)
+    else:
+        print("[INFO] Preview only; no files changed")
+
+if __name__ == "__main__":
+    main()
