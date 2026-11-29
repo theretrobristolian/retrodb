@@ -175,9 +175,23 @@ def main():
     parser.add_argument("--incoming", type=Path, required=True)
     parser.add_argument("--active", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--metadata-scan", type=Path)
     parser.add_argument("--journal", type=Path)
     args = parser.parse_args()
     rows = plan(args.incoming, args.active)
+    if args.metadata_scan:
+        import csv
+        resolver = ReleaseNames()
+        with args.metadata_scan.open("x", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=["ra_game_id", "ra_status"])
+            writer.writeheader()
+            for row in rows:
+                if row["status"] != "PROPOSED":
+                    continue
+                _, gid = resolver.identify(args.incoming / row["source"])
+                if gid is not None:
+                    writer.writerow({"ra_game_id": gid, "ra_status": "SUPPORTED"})
+        return
     for r in rows:
         print(r["status"], r["source"], "->", r["destination"], r["reason"])
     print("[SUMMARY]", dict(collections.Counter(r["status"] for r in rows)))
