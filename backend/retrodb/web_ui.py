@@ -167,6 +167,8 @@ PS3_SERIAL_RE = re.compile(r"(?<![A-Z0-9])((?:BL|BC)[A-Z]{2})[-_ .]?(\d{5})(?![A
 SERIAL_RE = re.compile(r"(SLUS|SLES|SCES|SCUS|SLPS|SLPM|SCAJ|SCPS|SLKA|SCKA|SCED|SCZS)[_. -]*([0-9]{3})[. -]*([0-9]{2})", re.I)
 
 def disc_id(item: LibraryItem) -> str:
+    if "/roms/sega/atomiswave/" in "/" + item.relative_path:
+        return PurePosixPath(item.filename).stem
     if "/roms/microsoft/xbox/" in "/" + item.relative_path:
         match = re.search(r"Xbox ID: ([0-9A-F]{8})", item.ra_hash_error or "")
         return match[1] if match else ""
@@ -719,7 +721,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     alphabet = ' '.join(f'<a class="pill" href="{escape(link(letter=c,page=1), quote=True)}">{c}</a>' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
     xbox_only = slug == "xbox"
     ps3_only = slug == "playstation-3"
-    no_ra = ps3_only or xbox_only
+    no_ra = ps3_only or xbox_only or slug == "atomiswave"
     sega32_only = slug == "sega-32x"
     dreamcast_only = slug == "dreamcast"
     gamecube_only = slug == "gamecube"
@@ -766,6 +768,10 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
             if "Collection status: SOFT_PASS" in details:
                 label = "Local no-set alternative" if "Collection status: SOFT_PASS_NO_SET" in details else "Soft pass"
                 ra_cell = '<span class="ra-soft" title="' + escape(details, quote=True) + '">' + label + '</span>'
+        if item_slug(item) == "atomiswave":
+            state = re.search(r"ROM audit: ([A-Z_]+)", item.ra_hash_error or "")
+            disc_cell += ' <span class="pill" title="MAME ROM checksum audit">' + escape(state[1] if state else "Not checked") + "</span>"
+            ra_cell = "N/A"
         if item_slug(item) == "xbox":
             disc_cell = '<span class="pill">XISO</span>'
             retail = re.search(r"Retail region: ([^;]+)", item.ra_hash_error or "")
@@ -1116,7 +1122,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
     meta_panel = ('<div class="info-pairs">' + release + '</div>') if release else '<p class="muted">No release metadata available yet.</p>'
     online_panel = online_details(online) if online else ""
     source_label = ("Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; GameTDB titles and covers; RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
-                    else "Saturn disc headers and RetroAchievements catalogue" if platform and platform.slug == "saturn" else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
+                    else "MAME XML ROM catalogue and ZIP member checksums" if platform and platform.slug == "atomiswave" else "Saturn disc headers and RetroAchievements catalogue" if platform and platform.slug == "saturn" else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
                     else "RetroAchievements")
     if extra:
         source_label += " + GameDB/IGDB"
@@ -1149,7 +1155,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                         f'{detail("Region", disc_region(disc_id(item), platform.slug)[0] + " " + disc_region(disc_id(item), platform.slug)[1]) if platform and platform.slug in ("playstation-3", "wii") else ""}'
                         f'{detail("RA result", sega32x_ra_label(item, ra_supported(item, "sega-32x"))) if platform and platform.slug == "sega-32x" else ""}'
                         f'{detail("RA result", "Wii disc identified; RA title candidate only — disc hash not verified") if platform and platform.slug == "wii" else ""}'
-                        f'{detail("Audit details", item.ra_hash_error) if platform and platform.slug in ("sega-32x", "wii", "megacd", "saturn", "dreamcast", "gamecube", "xbox") else ""}'
+                        f'{detail("Audit details", item.ra_hash_error) if platform and platform.slug in ("sega-32x", "wii", "megacd", "saturn", "dreamcast", "gamecube", "xbox", "atomiswave") else ""}'
                         f'<details class="technical-details"><summary>File and collection details</summary>{technical}</details></section>')
     online_section = (f'<section class="card"><h2>Online compatibility</h2>{online_panel}</section>' if online else "")
     ra_link = (f'<a href="https://retroachievements.org/game/{int(item.ra_game_id)}"'
