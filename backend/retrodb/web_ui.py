@@ -158,7 +158,7 @@ def page(title: str, body: str, guest: bool = False) -> HTMLResponse:
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <style>{CSS}</style></head><body><header><div class="bar"><a class="brand" href="/">◈ RetroDB</a><div class="mobile-actions"><a href="https://github.com/theretrobristolian/retrodb" target="_blank" rel="noopener">GitHub ↗</a><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{signout_csrf}"><button type="submit">{logout_label}</button></form></div>
-<nav><a href="/">Dashboard</a><a href="/library">Library</a><a href="/consoles">Consoles</a>{private_nav}
+<nav><a href="/">Dashboard</a><a href="/library">Library</a><a href="/consoles">Systems</a>{private_nav}
 <a href="https://github.com/theretrobristolian/retrodb" target="_blank" rel="noopener">GitHub ↗</a><form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{signout_csrf}"><button type="submit" style="border:0;color:#afc0da;background:transparent;cursor:pointer">{logout_label}</button></form></nav></div></header>
 <main>{body}</main><div class="mobile-nav" aria-label="Mobile navigation">{mobile_nav}</div><script>(function(){{const p=location.pathname;document.querySelectorAll(".mobile-nav a").forEach(a=>{{const h=a.getAttribute("href");if((h==="/"&&p==="/")||(h==="/library"&&(p.startsWith("/library")||p.startsWith("/game/")))||(h!=="/"&&h!=="/library"&&p.startsWith(h)))a.setAttribute("aria-current","page");}})}})();</script></body></html>""")
 
@@ -167,7 +167,7 @@ PS3_SERIAL_RE = re.compile(r"(?<![A-Z0-9])((?:BL|BC)[A-Z]{2})[-_ .]?(\d{5})(?![A
 SERIAL_RE = re.compile(r"(SLUS|SLES|SCES|SCUS|SLPS|SLPM|SCAJ|SCPS|SLKA|SCKA|SCED|SCZS)[_. -]*([0-9]{3})[. -]*([0-9]{2})", re.I)
 
 def disc_id(item: LibraryItem) -> str:
-    if "/roms/sega/atomiswave/" in "/" + item.relative_path:
+    if any("/roms/sega/"+system+"/" in "/"+item.relative_path for system in ("atomiswave","model2","model3")):
         return PurePosixPath(item.filename).stem
     if "/roms/microsoft/xbox/" in "/" + item.relative_path:
         match = re.search(r"Xbox ID: ([0-9A-F]{8})", item.ra_hash_error or "")
@@ -562,7 +562,7 @@ review RetroAchievements compatibility and keep your gaming services in sight.</
 <p class="muted">Playable entries; PS1 BIN track files excluded from totals</p></div>
 <div class="card"><div class="label">Systems in collection</div><div class="metric">{available}</div>
 <p class="muted">Of {len(platforms)} catalogued platforms</p></div>
-<a class="card" href="/consoles"><div class="eyebrow">Browse</div><h2>Consoles →</h2>
+<a class="card" href="/consoles"><div class="eyebrow">Browse</div><h2>Systems →</h2>
 <p class="muted">Browse by manufacturer, generation or release year</p></a></div>
 <h2>Collection & services</h2><div class="grid">
 <div class="card"><div class="eyebrow">RetroNAS · Read-only check</div><h2>{escape(nas_status)}</h2>
@@ -584,6 +584,7 @@ def consoles(request: Request, db: Session = Depends(get_session),
              manufacturer: str = "", generation: str = "", sort: str = "release"):
     """Platform catalogue, separate from the dashboard."""
     platforms = platform_counts(db)
+    arcade_slugs = {"atomiswave","model2","model3"}
     makers = sorted({p.manufacturer for p, _ in platforms if p.manufacturer})
     generations = sorted({p.generation for p, _ in platforms if p.generation is not None})
     def option(value, label, current):
@@ -612,14 +613,14 @@ def consoles(request: Request, db: Session = Depends(get_session),
     cards = []
     for p, count in filtered:
         subtitle = " · ".join(v for v in (
-            p.manufacturer or "", f"Generation {p.generation}" if p.generation else "",
+            p.manufacturer or "", "Arcade" if p.slug in arcade_slugs else "Console", f"Generation {p.generation}" if p.generation and p.slug not in arcade_slugs else "",
             str(p.release_date.year) if p.release_date else "") if v)
         cards.append(f'<a class="card" href="/consoles/{quote(p.slug)}">'
                      f'<div class="eyebrow">{escape(subtitle or "Console")}</div>'
                      f'<h2>{escape(p.name)}</h2><div class="metric">{count:,}</div>'
                      '<span class="muted">games · Explore →</span></a>')
-    return page("Consoles", f"""<div class="eyebrow">Systems catalogue</div>
-<h1>Consoles</h1><p class="muted">Discover platforms by manufacturer, generation or release year.</p>
+    return page("Systems", f"""<div class="eyebrow">Systems catalogue</div>
+<h1>Systems</h1><p class="muted">Discover platforms by manufacturer, generation or release year.</p>
 <form action="/consoles" method="get" class="panel" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
 <label>Manufacturer <select name="manufacturer">{maker_options}</select></label>
 <label>Generation <select name="generation">{gen_options}</select></label>
@@ -721,7 +722,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     alphabet = ' '.join(f'<a class="pill" href="{escape(link(letter=c,page=1), quote=True)}">{c}</a>' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
     xbox_only = slug == "xbox"
     ps3_only = slug == "playstation-3"
-    no_ra = ps3_only or xbox_only or slug == "atomiswave"
+    no_ra = ps3_only or xbox_only or slug in ("atomiswave","model2","model3")
     sega32_only = slug == "sega-32x"
     dreamcast_only = slug == "dreamcast"
     gamecube_only = slug == "gamecube"
@@ -768,7 +769,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
             if "Collection status: SOFT_PASS" in details:
                 label = "Local no-set alternative" if "Collection status: SOFT_PASS_NO_SET" in details else "Soft pass"
                 ra_cell = '<span class="ra-soft" title="' + escape(details, quote=True) + '">' + label + '</span>'
-        if item_slug(item) == "atomiswave":
+        if item_slug(item) in ("atomiswave","model2","model3"):
             state = re.search(r"ROM audit: ([A-Z_]+)", item.ra_hash_error or "")
             disc_cell += ' <span class="pill" title="MAME ROM checksum audit">' + escape(state[1] if state else "Not checked") + "</span>"
             ra_cell = "N/A"
@@ -797,7 +798,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     next_link = f'<a class="btn" href="{escape(link(page=page_number+1),quote=True)}">Next →</a>' if count > page_number*100 else ''
     heading = escape(platform.name if platform else "Library")
     available_platforms = db.scalars(select(Platform).order_by(Platform.name)).all()
-    console_options = '<option value="">All consoles</option>' + "".join(
+    console_options = '<option value="">All systems</option>' + "".join(
         f'<option value="{escape(p.slug, quote=True)}"{" selected" if console_filter == p.slug else ""}>{escape(p.name)}</option>'
         for p in available_platforms)
     generation_options = '<option value="">All generations</option>' + "".join(
@@ -876,7 +877,7 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
     region_nav=' '.join(
         f'<a class="pill" style="{("background:#426da5;color:white;" if key==region else "")}" href="/consoles/{quote(slug)}?tab={tab}&region={key}">{label}</a>'
         for key,label in (("uk","UK / Europe"),("us","North America"),("jp","Japan")))
-    heading=f"""<div class="eyebrow"><a href="/consoles">Consoles</a> / {escape(platform.manufacturer or "Console")}</div>
+    heading=f"""<div class="eyebrow"><a href="/consoles">Systems</a> / {escape(platform.manufacturer or "Console")}</div>
 <h1>{escape(platform.name)}</h1><p class="muted">{escape(profile.get("overview") or "Console hardware profile — curated information coming soon.")}</p>
 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:20px 0">{tabs}</div>"""
     if tab=="games":
@@ -1122,7 +1123,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
     meta_panel = ('<div class="info-pairs">' + release + '</div>') if release else '<p class="muted">No release metadata available yet.</p>'
     online_panel = online_details(online) if online else ""
     source_label = ("Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; GameTDB titles and covers; RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
-                    else "MAME XML ROM catalogue and ZIP member checksums" if platform and platform.slug == "atomiswave" else "Saturn disc headers and RetroAchievements catalogue" if platform and platform.slug == "saturn" else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
+                    else "MAME XML ROM catalogue and ZIP member checksums" if platform and platform.slug in ("atomiswave","model2","model3") else "Saturn disc headers and RetroAchievements catalogue" if platform and platform.slug == "saturn" else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
                     else "RetroAchievements")
     if extra:
         source_label += " + GameDB/IGDB"
@@ -1155,13 +1156,13 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                         f'{detail("Region", disc_region(disc_id(item), platform.slug)[0] + " " + disc_region(disc_id(item), platform.slug)[1]) if platform and platform.slug in ("playstation-3", "wii") else ""}'
                         f'{detail("RA result", sega32x_ra_label(item, ra_supported(item, "sega-32x"))) if platform and platform.slug == "sega-32x" else ""}'
                         f'{detail("RA result", "Wii disc identified; RA title candidate only — disc hash not verified") if platform and platform.slug == "wii" else ""}'
-                        f'{detail("Audit details", item.ra_hash_error) if platform and platform.slug in ("sega-32x", "wii", "megacd", "saturn", "dreamcast", "gamecube", "xbox", "atomiswave") else ""}'
+                        f'{detail("Audit details", item.ra_hash_error) if platform and platform.slug in ("sega-32x", "wii", "megacd", "saturn", "dreamcast", "gamecube", "xbox", "atomiswave", "model2", "model3") else ""}'
                         f'<details class="technical-details"><summary>File and collection details</summary>{technical}</details></section>')
     online_section = (f'<section class="card"><h2>Online compatibility</h2>{online_panel}</section>' if online else "")
     ra_link = (f'<a href="https://retroachievements.org/game/{int(item.ra_game_id)}"'
                ' target="_blank" rel="noopener noreferrer">View achievements on RetroAchievements ↗</a>'
                if item.ra_game_id else "")
-    body = f"""<div class="crumb"><a href="/">Consoles</a> /
+    body = f"""<div class="crumb"><a href="/">Systems</a> /
 <a href="/library/{quote(platform.slug) if platform else ''}">{escape(platform.name if platform else 'Library')}</a> / {label}</div>
 <div class="game-title-row">{header_icon}<div><h1>{label}</h1>
 <p class="muted">{escape(platform.name if platform else 'Game library')}{' · ' + escape(serial) if serial else ''}</p></div></div>
