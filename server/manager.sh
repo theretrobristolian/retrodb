@@ -1340,6 +1340,27 @@ saturn_scan() {
     --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json "${extra[@]}" "$@"
 }
 
+arcade_promote() (
+  local system="${1:-}" mode="${2:-}" dat source answer rc=0
+  case "$system" in model2) dat=model2.dat ;; model3) dat=supermodel.dat ;; *) echo "Usage: retrodb arcade-promote model2|model3 [--apply]"; return 1 ;; esac
+  [[ -z "$mode" || "$mode" == "--apply" ]] || return 1
+  dat="/var/cache/retrodb/providers/arcade/$dat"
+  mount_ready || return 1
+  sudo python3 "$HERE/arcade_promote.py" --root "$MOUNT/roms/sega/$system" --dat "$dat" --archive-legacy || return 1
+  [[ "$mode" == "--apply" ]] || return 0
+  read -rp 'Type PROMOTE ARCADE to publish verified sets and archive all other root ZIPs: ' answer
+  [[ "$answer" == "PROMOTE ARCADE" ]] || return 0
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active.'; return 1; fi
+  sudo mount -t cifs "$source" "$PILOT_ROOT" -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  trap 'sudo umount "$PILOT_ROOT" || echo "[STOP] Writable mount still active."' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  ( umask 077; sudo python3 "$HERE/arcade_promote.py" --root "$PILOT_ROOT/roms/sega/$system" --dat "$dat" --archive-legacy --apply ) || rc=$?
+  return "$rc"
+)
+
 arcade_rebuild() (
   local system="${1:-}" mode="${2:-}" dat label root report source rc=0
   case "$system" in model2) label=Model-2; dat=model2.dat ;; model3) label=Model-3; dat=supermodel.dat ;; *) echo "Usage: retrodb arcade-rebuild model2|model3 [--apply]"; return 1 ;; esac
@@ -1354,6 +1375,12 @@ arcade_rebuild() (
   local candidate
   for candidate in "$MOUNT/roms/sega/model2" "$MOUNT/roms/sega/model3" "$MOUNT/roms/sega/atomiswave" "$root/z-incoming"; do
     if [[ "$candidate" != "$root" ]] && sudo test -d "$candidate"; then sources+=(--source "$candidate"); fi
+  done
+  local archive_dir batch_dir
+  for archive_dir in "$root/z-originals" "$root/z-legacy"; do
+    if sudo test -d "$archive_dir"; then
+      while IFS= read -r -d '' batch_dir; do sources+=(--source "$batch_dir"); done < <(sudo find "$archive_dir" -mindepth 1 -maxdepth 1 -type d -name "promotion-*" -print0)
+    fi
   done
   if [[ "$mode" == "--apply" ]]; then
     read -rp "Type BUILD ARCADE to create a separate verified collection: " answer
@@ -1836,6 +1863,7 @@ case "${1:-menu}" in
   model2-audit) model2_audit "${@:2}" ;;
   model3-audit) model3_audit "${@:2}" ;;
   arcade-rebuild) arcade_rebuild "${@:2}" ;;
+  arcade-promote) arcade_promote "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
