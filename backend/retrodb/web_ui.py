@@ -1040,9 +1040,40 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
         if v is None or v == "":
             return ""
         return f"<p class='detail-field'><span class='label'>{escape(k)}</span><br>{escape(str(v))}</p>"
-    technical = (detail("Filename", item.filename) +
-                 detail("File format", item.extension.upper()) +
-                 detail("Size (GiB)", f"{item.size_bytes / 1024**3:.2f}") +
+    slug = platform.slug if platform else ""
+    local_hash = (item.ra_hash or "").strip().lower()
+    hash_panel = ""
+    if slug in ("playstation", "playstation-2", "playstation-portable", "sega-32x", "sg1000", "megacd", "saturn", "dreamcast", "gamecube", "wii"):
+        valid_hash = bool(re.fullmatch(r"[0-9a-f]{32}", local_hash))
+        if valid_hash:
+            hash_panel = (
+                '<div class="detail-field"><span class="label">Local RetroAchievements hash</span>'
+                '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">'
+                f'<input readonly aria-label="Local RetroAchievements hash" value="{local_hash}" '
+                'style="font-family:monospace;min-width:0;width:33ch;max-width:100%;color:inherit;background:transparent;border:1px solid #52657c;padding:6px;border-radius:4px">'
+                '<button type="button" class="btn" onclick="var b=this,i=b.previousElementSibling;'
+                'function fallback(){i.select();try{b.textContent=document.execCommand(&quot;copy&quot;)?&quot;Copied&quot;:&quot;Select and copy&quot;}catch(e){b.textContent=&quot;Select and copy&quot;}}'
+                'if(navigator.clipboard&amp;&amp;window.isSecureContext){navigator.clipboard.writeText(i.value).then(function(){b.textContent=&quot;Copied&quot;},fallback)}else{fallback()}">Copy hash</button></div></div>'
+            )
+        else:
+            hash_panel = detail("Local RetroAchievements hash", "Not calculated")
+        if item.ra_game_id and item.ra_match_status == "matched" and valid_hash:
+            result = "Registered hash — achievements supported" if ra_supported(item, slug) else "Registered hash — achievement set not confirmed"
+        elif valid_hash:
+            result = "No verified registered hash match"
+        else:
+            result = "Not hash verified"
+        hash_panel += detail("Hash match", result)
+        if item.ra_game_id and item.ra_match_status == "matched" and valid_hash:
+            try:
+                registered = json.loads((RA_CACHE / "games" / f"{int(item.ra_game_id)}.json").read_text(encoding="utf-8"))
+                if isinstance(registered, list):
+                    descriptions = sorted({str(x.get("Name") or x.get("Description") or "").strip() for x in registered
+                                           if isinstance(x, dict) and str(x.get("MD5") or x.get("Hash") or "").lower() == local_hash})
+                    hash_panel += detail("Registered release", "; ".join(x for x in descriptions if x))
+            except (OSError, ValueError, TypeError):
+                pass
+    technical = (detail("Size (GiB)", f"{item.size_bytes / 1024**3:.2f}") +
                  detail("Collection path", item.relative_path))
     from retrodb.artwork import game_metadata, art_location, serial_key, thegamesdb_metadata
     meta = game_metadata(item.ra_game_id)
@@ -1174,6 +1205,9 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
             )
     collection_panel = (f'<section class="card"><h2>Your copy</h2>'
                         f'{detail("Console", platform.name if platform else None)}'
+                        f'{detail("Filename", item.filename)}{detail("Format", item.extension.upper())}{hash_panel}'
+                        f'{detail("Region", disc_region(item.filename, slug)[1]) if slug == "dreamcast" else ""}'
+                        f'{detail("Dump verification", "Structural audit only; full TOSEC / Redump track verification not established") if slug == "dreamcast" else ""}'
                         f'{detail("Title ID" if platform and platform.slug == "xbox" else "Disc ID", disc_id(item)) if not (platform and platform.slug == "sega-32x") else detail("Release type", sega32x_type(item.filename, item.ra_game_title or ""))}'
                         f'{detail("Region", disc_region(disc_id(item), platform.slug)[0] + " " + disc_region(disc_id(item), platform.slug)[1]) if platform and platform.slug in ("playstation-3", "wii") else ""}'
                         f'{detail("RA result", sega32x_ra_label(item, ra_supported(item, "sega-32x"))) if platform and platform.slug == "sega-32x" else ""}'
