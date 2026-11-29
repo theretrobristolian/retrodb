@@ -508,3 +508,22 @@ PROFILES["dreamcast"] = {
         ["Dreamcast hardware reference", "https://retrotechwiki.com/Sega_Dreamcast"]
     ]
 }
+
+
+PROFILES["playstation-vita"] = {
+    "uk": "22 February 2012", "jp": "17 December 2011", "us": "22 February 2012",
+    "predecessor": "playstation-portable", "successor": None, "generation": "Eighth",
+    "overview": "Sony's second dedicated handheld introduced dual analogue sticks, a touchscreen and rear touchpad. PlayStation TV uses related hardware for television play, with title-specific compatibility restrictions. RetroDB reads installed application metadata without modifying the original folders.",
+    "cpu": "Quad-core ARM Cortex-A9",
+    "gpu": "PowerVR SGX543MP4+",
+    "memory": "512 MiB system RAM; 128 MiB video RAM",
+    "media": "Proprietary Vita game cards and digital downloads",
+    "video": "960 × 544 handheld display; OLED on PCH-1000, LCD on PCH-2000; HDMI on PlayStation TV",
+    "audio": "Stereo speakers and headphone jack on handhelds; HDMI audio on PlayStation TV",
+    "ports": "Wi-Fi, Bluetooth, touchscreen and rear touchpad on handhelds; selected PCH-1000 models include 3G; PlayStation TV has Ethernet, USB and HDMI",
+    "storage": "Proprietary memory cards; 1 GB internal user storage on PCH-2000 and PlayStation TV; microSD via compatible homebrew adapters",
+    "revisions": "PCH-1000 OLED, PCH-2000 LCD slim, VTE-1000 PlayStation TV (Vita TV in Japan). PlayStation TV compatibility is title-specific and may require additional controls or software.",
+    "accessories": "Memory cards, game cards, charging cables, grips, SD2Vita adapters on modified systems, DualShock 3/4 for PlayStation TV.",
+    "guides": ["Keep app, patch and addcont title ID folders intact", "Back up savedata separately", "Check PS TV controls and compatibility by title ID", "Use Vita3K compatibility reports separately from native hardware support"],
+    "sources": [["PlayStation Vita user guide","https://manuals.playstation.net/document/en/psvita/"],["Vita3K compatibility","https://vita3k.org/compatibility.html"]]
+}
