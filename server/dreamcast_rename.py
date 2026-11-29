@@ -17,6 +17,9 @@ REGION = re.compile(r"\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|G
 def canonical(stem):
     """Conservative Redump-style formatting; never invent a region or edition."""
     stem = stem.strip()
+    # Peripheral requirements are not release identifiers. Remove only
+    # explicit TOSEC requirement tags, preserving patches and disc qualifiers.
+    stem = re.sub(r"\s*\[req\.\s*(?:keyboard|microphone|mouse)\]", "", stem, flags=re.I).strip()
     # Clean legacy importer names; collisions remain for manual review.
     stem = re.sub(r"\s+\(v\d+(?:\.\d+)+\)(?=\s|$)", "", stem, flags=re.I)
     stem = re.sub(r"\s*\[\d+S\](?=\s|$)", "", stem, flags=re.I).strip()
