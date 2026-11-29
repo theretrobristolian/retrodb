@@ -81,6 +81,7 @@ def main() -> int:
     sync_saturn_parser.add_argument("--audit", type=Path, help="fetch release descriptions for acquisition candidates")
     sync_dc_parser = subparsers.add_parser("ra-sync-dreamcast", help="cache official Dreamcast hashes")
     sync_dc_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
+    sync_dc_parser.add_argument("--audit", type=Path, help="cache release descriptions for exact local matches")
     sync_gc_parser = subparsers.add_parser("ra-sync-gamecube", help="cache official GameCube hashes")
     sync_gc_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     scan_parser = subparsers.add_parser("library-scan", help="inventory a read-only collection mount")
@@ -266,6 +267,18 @@ def main() -> int:
                     print(f"[OK] Saturn RA game {game_id}: {len(records)} registered release descriptions (cached).")
                 except RetroAchievementsError as exc:
                     print(f"[WARNING] Optional Saturn release descriptions for RA {game_id} unavailable: {exc}")
+        if args.command == "ra-sync-dreamcast" and args.audit:
+            import csv
+            with args.audit.open(newline="", encoding="utf-8-sig") as handle:
+                ids = sorted({int(row["ra_game_id"]) for row in csv.DictReader(handle)
+                              if row.get("ra_status") in ("SUPPORTED", "NO_SET")
+                              and row.get("ra_game_id", "").isdigit()})
+            for game_id in ids:
+                try:
+                    records = client.get_game_hashes(game_id, force=args.force)
+                    print(f"[OK] Dreamcast RA game {game_id}: {len(records)} registered release descriptions (cached).")
+                except RetroAchievementsError as exc:
+                    print(f"[WARNING] Optional Dreamcast release descriptions for RA {game_id} unavailable: {exc}")
         if args.command == "ra-sync-32x":
             # Only a few reviewed mismatch candidates need release metadata.
             # Failure to retrieve optional descriptions must never block
