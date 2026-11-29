@@ -13,13 +13,15 @@ import re
 import warnings
 from pathlib import Path
 import xml.etree.ElementTree as ET
+from wii_header import disc_id as embedded_id
 
 ROOT_PARTS = ("roms", "nintendo", "wii")
 ID = re.compile(r"^[A-Z0-9]{6}$")
 FOLDER = re.compile(r"^(.+?)\s*\[([A-Za-z0-9]{6})\]$")
 FIELDS = ("status", "relative_path", "filename", "disc_id", "title",
           "title_source", "region", "size_bytes", "ra_game_id",
-          "ra_title", "ra_achievements", "reason")
+          "ra_title", "ra_achievements", "reason", "embedded_disc_id", "header_status",
+          "folder_disc_id", "filename_disc_id", "split_parts", "canonical_title")
 REGIONS = {"E": "USA", "P": "Europe", "J": "Japan", "K": "Korea",
            "D": "Germany", "F": "France", "I": "Italy", "S": "Spain",
            "H": "Netherlands", "U": "Australia", "A": "World"}
@@ -145,9 +147,22 @@ def audit(root: Path, ra_catalogue: Path | None = None,
             reason = "Missing, duplicate or empty WBFS continuation"
         else:
             status = "IDENTIFIED"
-        title = titles.get(disk_id) if status == "IDENTIFIED" else None
+        actual = ""
+        header_status = "UNVERIFIED_FORMAT"
+        if path.suffix.lower() in (".wbfs", ".iso"):
+            try:
+                actual = embedded_id(path)
+                header_status = "VERIFIED" if actual == disk_id == folder_id else "ID_MISMATCH"
+                if header_status == "ID_MISMATCH":
+                    status, reason = "REVIEW", "Embedded disc ID disagrees with filename or folder"
+            except (OSError, ValueError) as exc:
+                header_status = "INVALID_HEADER"
+                status, reason = "REVIEW", str(exc)
+        else:
+            status, reason = "REVIEW", "RVZ header not checked; use a format-aware reader"
+        title = titles.get(actual) if actual else None
         title = title or folder_title or path.stem
-        source = "GameTDB disc ID" if disk_id in titles and status == "IDENTIFIED" else "folder"
+        source = "GameTDB embedded disc ID" if actual in titles else "folder (unverified)"
         ra_id: int | str = ""
         ra_name = ""
         achievements: int | str = ""
@@ -171,6 +186,9 @@ def audit(root: Path, ra_catalogue: Path | None = None,
             "size_bytes": size_bytes,
             "ra_game_id": ra_id, "ra_title": ra_name,
             "ra_achievements": achievements, "reason": reason,
+            "embedded_disc_id": actual, "header_status": header_status,
+            "folder_disc_id": folder_id, "filename_disc_id": disk_id,
+            "split_parts": len(parts), "canonical_title": titles.get(actual, ""),
         })
     return records
 
@@ -192,6 +210,9 @@ def main() -> None:
     print(f"[OK] Nintendo Wii: {len(rows)} disc image(s) -> {args.output}")
     for state, count in sorted(Counter(str(row["status"]) for row in rows).items()):
         print(f"  {state}: {count}")
+    for state, count in sorted(Counter(str(row["header_status"]) for row in rows).items()):
+        print(f"  HEADER {state}: {count}")
+    print("[INFO] Split checks cover numbering and nonempty parts, not full disc integrity.")
     print("[INFO] RA title candidates are UNVERIFIED. No Wii disc content hash was computed.")
     print("[INFO] ROMs and RetroNAS files remained read-only.")
 
