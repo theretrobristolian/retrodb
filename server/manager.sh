@@ -1340,6 +1340,35 @@ saturn_scan() {
     --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json "${extra[@]}" "$@"
 }
 
+arcade_rebuild() (
+  local system="${1:-}" mode="${2:-}" dat label root report source rc=0
+  case "$system" in model2) label=Model-2; dat=model2.dat ;; model3) label=Model-3; dat=supermodel.dat ;; *) echo "Usage: retrodb arcade-rebuild model2|model3 [--apply]"; return 1 ;; esac
+  [[ -z "$mode" || "$mode" == "--apply" ]] || return 1
+  dat="/var/cache/retrodb/providers/arcade/$dat"
+  mount_ready || return 1
+  sudo test -s "$dat" || { echo "[STOP] Install Recalbox reference DAT: $dat"; return 1; }
+  mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
+  root="$MOUNT/roms/sega/$system"
+  report="$HOME/retrodb-exports/RetroDB-Sega-$label-Rebuild.csv"
+  if [[ "$mode" == "--apply" ]]; then
+    read -rp "Type BUILD ARCADE to create a separate verified collection: " answer
+    [[ "$answer" == "BUILD ARCADE" ]] || return 0
+    source="$(retronas_cifs_source)" || return 1
+    sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+    if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active.'; return 1; fi
+    sudo mount -t cifs "$source" "$PILOT_ROOT" -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+    trap 'sudo umount "$PILOT_ROOT" || echo "[STOP] Writable mount still active."' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    local output="$PILOT_ROOT/roms/sega/$system/z-recalbox"
+    ( umask 077; sudo python3 "$HERE/arcade_rebuild.py" --root "$root" --dat "$dat" --report "$report" --output "$output" --apply ) || rc=$?
+  else
+    ( umask 077; sudo python3 "$HERE/arcade_rebuild.py" --root "$root" --dat "$dat" --report "$report" ) || rc=$?
+  fi
+  if sudo test -f "$report"; then sudo chown "$(id -un):$(id -gn)" "$report"; chmod 0600 "$report"; echo "[READY] $report"; fi
+  return "$rc"
+)
+
 arcade_audit() {
   local system="$1"; shift
   local label
@@ -1798,6 +1827,7 @@ case "${1:-menu}" in
   atomiswave-audit) atomiswave_audit "${@:2}" ;;
   model2-audit) model2_audit "${@:2}" ;;
   model3-audit) model3_audit "${@:2}" ;;
+  arcade-rebuild) arcade_rebuild "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
