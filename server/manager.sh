@@ -1340,6 +1340,25 @@ saturn_scan() {
     --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json "${extra[@]}" "$@"
 }
 
+staging_migrate() (
+  local mode="${1:-}" source answer rc=0
+  [[ -z "$mode" || "$mode" == "--apply" ]] || return 1
+  mount_ready || return 1
+  sudo python3 "$HERE/staging_migrate.py" --roms "$MOUNT/roms" || return 1
+  [[ "$mode" == "--apply" ]] || return 0
+  read -rp 'Type MOVE STAGING to relocate marked archives: ' answer
+  [[ "$answer" == "MOVE STAGING" ]] || return 0
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then echo '[STOP] Writable mount already active.'; return 1; fi
+  sudo mount -t cifs "$source" "$PILOT_ROOT" -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  trap 'sudo umount "$PILOT_ROOT" || echo "[STOP] Writable mount still active."' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  ( umask 077; sudo python3 "$HERE/staging_migrate.py" --roms "$PILOT_ROOT/roms" --apply ) || rc=$?
+  return "$rc"
+)
+
 arcade_completeness() {
   local system="${1:-}" dat label root candidate batch report result rc=0
   shift || return 1
@@ -1364,6 +1383,13 @@ arcade_completeness() {
         while IFS= read -r -d '' batch; do sources+=(--source "$batch"); done < <(sudo find "$candidate/$folder" -mindepth 1 -maxdepth 1 -type d -name 'promotion-*' -print0)
       fi
     done
+  done
+  local stage_dir
+  for board in atomiswave model2 model3; do
+    stage_dir="$MOUNT/roms/staging/sega/$board"
+    if sudo test -d "$stage_dir"; then
+      while IFS= read -r -d '' batch; do sources+=(--source "$batch"); done < <(sudo find "$stage_dir" -type f -iname '*.zip' -printf '%h\0' | sort -zu)
+    fi
   done
   local -a bios_args=()
   if [[ "$system" == "atomiswave" ]]; then
@@ -1424,6 +1450,13 @@ arcade_rebuild() (
   for archive_dir in "$root/z-originals" "$root/z-legacy"; do
     if sudo test -d "$archive_dir"; then
       while IFS= read -r -d '' batch_dir; do sources+=(--source "$batch_dir"); done < <(sudo find "$archive_dir" -mindepth 1 -maxdepth 1 -type d -name "promotion-*" -print0)
+    fi
+  done
+  local stage_dir board
+  for board in atomiswave model2 model3; do
+    stage_dir="$MOUNT/roms/staging/sega/$board"
+    if sudo test -d "$stage_dir"; then
+      while IFS= read -r -d '' batch_dir; do sources+=(--source "$batch_dir"); done < <(sudo find "$stage_dir" -type f -iname '*.zip' -printf '%h\0' | sort -zu)
     fi
   done
   if [[ "$mode" == "--apply" ]]; then
@@ -1909,6 +1942,7 @@ case "${1:-menu}" in
   arcade-rebuild) arcade_rebuild "${@:2}" ;;
   arcade-promote) arcade_promote "${@:2}" ;;
   arcade-completeness) arcade_completeness "${@:2}" ;;
+  staging-migrate) staging_migrate "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
