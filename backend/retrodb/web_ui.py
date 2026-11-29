@@ -882,6 +882,25 @@ def console_profile(slug: str, request: Request, db: Session = Depends(get_sessi
 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:20px 0">{tabs}</div>"""
     if tab=="games":
         body=f'<div class="card"><h2>Your game collection</h2><p>{count:,} files currently catalogued for this system.</p><a class="btn" href="/library/{quote(slug)}">Browse {escape(platform.name)} games →</a></div>'
+        if slug in ("atomiswave","model2","model3"):
+            import csv
+            directory=Path("/var/lib/retrodb/reports/arcade")
+            try:
+                summary=json.loads((directory/(slug+".json")).read_text())
+                with (directory/(slug+".csv")).open(newline="",encoding="utf-8") as handle:
+                    catalogue=list(csv.DictReader(handle))
+                target=int(summary["target"])
+                verified=int(summary["verified"])
+                percent=100*verified/target if target else 0
+                body += f'<h2>Emulator DAT collection completeness</h2><div class="card"><h3>{verified} / {target} verified ({percent:.1f}%)</h3><progress value="{verified}" max="{max(target,1)}" style="width:100%"></progress><p class="muted">Reference: {escape(summary["reference"])} · Last audit snapshot, not live gameplay verification.</p></div>'
+                body += '<div class="grid">'+field("Rebuildable locally",summary["rebuildable"])+field("Fix required",summary["fix_required"])+field("Missing",summary["missing"])+field("Excluded by reference",summary["excluded"])+field("Supporting dependencies",summary["dependencies"])+field("Source read errors",summary["source_errors"])+'</div>'
+                body += '<h2>Outstanding ROM sets and exclusions</h2><div class="panel library-scroll"><table><thead><tr><th>Game</th><th>ROM set</th><th>Status</th><th>Reason</th></tr></thead><tbody>'
+                for row in sorted(catalogue,key=lambda row:(row["status"],row["title"].casefold())):
+                    if row["status"]=="VERIFIED":continue
+                    body += "<tr>"+ "".join("<td>"+escape(row.get(k,""))+"</td>" for k in ("title","romset","status","detail"))+"</tr>"
+                body += "</tbody></table></div>"
+            except (OSError,ValueError,KeyError,TypeError):
+                body += '<p class="muted">DAT completeness report not available. Run the arcade completeness audit first.</p>'
         if slug == "gamecube":
             active = db.scalars(select(LibraryItem).where(LibraryItem.platform_id == platform.id, LibraryItem.is_missing.is_(False))).all()
             verified = sum(ra_supported(i, slug) for i in active)
