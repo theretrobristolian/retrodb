@@ -8,7 +8,7 @@ import zipfile
 import os
 from collections import Counter
 from pathlib import Path
-from arcade_rebuild import read_dat, requirements, inventory, select_sources, sha256
+from arcade_rebuild import read_dat, requirements, inventory, select_sources, sha256, MemberCache
 
 def main():
     p=argparse.ArgumentParser()
@@ -17,9 +17,12 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--source",type=Path,action="append",default=[])
     p.add_argument("--awbios",type=Path)
+    p.add_argument("--cache",type=Path,default=Path("/var/cache/retrodb/providers/arcade/members.sqlite"))
+    p.add_argument("--force-checksums",action="store_true")
     a=p.parse_args()
     sets=read_dat(a.dat)
-    pool,archives,errors=inventory(a.root,a.source)
+    cache=MemberCache(a.cache,a.force_checksums)
+    pool,archives,errors=inventory(a.root,cache=cache)
     external_bios={}
     bios_error=""
     if a.awbios:
@@ -42,10 +45,28 @@ def main():
             if not req or any(n not in actual or actual[n][:2]!=(size,crc) or (h and actual[n][2]!=h) for n,(_,size,crc,h) in req.items()):
                 raise ValueError("External BIOS does not match target DAT")
             external_bios={n:actual[n] for n in req}
+            for n,(size,crc,h) in external_bios.items():
+                pool[size,crc].append((a.awbios,n,h))
             print("[VERIFIED] External Atomiswave BIOS:",a.awbios,flush=True)
         except (OSError,ValueError,RuntimeError,zipfile.BadZipFile,NotImplementedError) as exc:
             bios_error=str(exc)
             print("[REVIEW] External Atomiswave BIOS:",bios_error,flush=True)
+    # Search recovery sources only for checksums not already available locally.
+    # A complete active collection never opens unrelated archives.
+    needed=set()
+    for name,game in sets.items():
+        if game["unverified"]:continue
+        for n,size,crc,h in requirements(name,sets).values():
+            candidates=[x for x in pool.get((size,crc),[]) if not h or x[2]==h]
+            if not candidates:needed.add((size,crc))
+    if needed and a.source:
+        print(f"[RECOVERY] Searching additional sources for {len(needed)} missing size/CRC pairs",flush=True)
+        extra,_,extra_errors=inventory(None,a.source,cache,needed)
+        for key,entries in extra.items():pool[key].extend(entries)
+        errors.extend(extra_errors)
+    else:
+        print("[RECOVERY] No additional ROM data needed; skipping archived and unrelated collections",flush=True)
+    print(f"[CACHE] {cache.hits} reused; {cache.reads} fully hashed",flush=True)
     errors_by_name={Path(n).stem:e for n,e in errors}
     rows=[]
     active={}
@@ -97,7 +118,7 @@ def main():
             rows.append(dict(romset=filename,title=filename,parent="",category="LEGACY",status="ERROR",active_zip="YES",detail=err,dependencies=""))
     games=[r for r in rows if r["category"]=="GAME"]
     counts=Counter(r["status"] for r in games)
-    summary=dict(reference=a.dat.name,reference_sha256=sha256(a.dat),target=len(games),verified=counts["VERIFIED"],rebuildable=counts["REBUILDABLE"],fix_required=counts["FIX_REQUIRED"],missing=counts["MISSING"],excluded=sum(r["category"]=="EXCLUDED" for r in rows),dependencies=sum(r["category"]=="DEPENDENCY" for r in rows),source_errors=len(errors))
+    summary=dict(reference=a.dat.name,reference_sha256=sha256(a.dat),target=len(games),verified=counts["VERIFIED"],rebuildable=counts["REBUILDABLE"],fix_required=counts["FIX_REQUIRED"],missing=counts["MISSING"],excluded=sum(r["category"]=="EXCLUDED" for r in rows),dependencies=sum(r["category"]=="DEPENDENCY" for r in rows),source_errors=len(errors),cache_hits=cache.hits,archives_hashed=cache.reads)
     fields=("romset","title","parent","category","status","active_zip","detail","dependencies")
     for path,items in [(a.output,rows),(a.output.with_name(a.output.stem+"-Outstanding.csv"),[r for r in rows if r["category"]=="GAME" and r["status"]!="VERIFIED" or r["category"]=="DEPENDENCY" and r["status"]!="VERIFIED"])]:
         tmp=path.with_suffix(".tmp")
