@@ -1340,11 +1340,14 @@ saturn_scan() {
     --ra-catalogue /var/cache/retrodb/providers/retroachievements/saturn.json "${extra[@]}" "$@"
 }
 
-atomiswave_audit() {
-  local root="$MOUNT/roms/sega/atomiswave"
+arcade_audit() {
+  local system="$1"; shift
+  local label
+  case "$system" in atomiswave) label=Atomiswave ;; model2) label=Model-2 ;; model3) label=Model-3 ;; *) return 1 ;; esac
+  local root="$MOUNT/roms/sega/$system"
   local ref="/var/cache/retrodb/providers/atomiswave/mame.xml"
-  local report="$HOME/retrodb-exports/RetroDB-Sega-Atomiswave.csv"
-  local staged="/var/lib/retrodb/reports/atomiswave-portal-sync.csv" rc=0
+  local report="$HOME/retrodb-exports/RetroDB-Sega-$label.csv"
+  local staged="/var/lib/retrodb/reports/$system-portal-sync.csv" rc=0
   mount_ready || return 1
   if ! sudo test -s "$ref"; then
     echo "[STOP] MAME XML reference missing: $ref"
@@ -1352,18 +1355,22 @@ atomiswave_audit() {
     return 1
   fi
   mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
-  ( umask 077; sudo python3 "$HERE/report_atomiswave_audit.py" --root "$root" --xml "$ref" --output "$report" "$@" ) || return 1
+  ( umask 077; sudo python3 "$HERE/report_atomiswave_audit.py" --system "$system" --root "$root" --xml "$ref" --output "$report" "$@" ) || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" || return 1
   chmod 0600 "$report"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
-    -m retrodb.atomiswave_sync --audit "$staged" --mount-root "$MOUNT" || rc=$?
+    -m retrodb.atomiswave_sync --system "$system" --audit "$staged" --mount-root "$MOUNT" || rc=$?
   sudo rm -f "$staged"
   (( rc == 0 )) || return "$rc"
   echo "[READY] $report"
-  echo "[READY] Atomiswave available at /library/atomiswave and /consoles/atomiswave"
+  echo "[READY] $label available at /library/$system and /consoles/$system"
 }
+
+atomiswave_audit() { arcade_audit atomiswave "$@"; }
+model2_audit() { arcade_audit model2 "$@"; }
+model3_audit() { arcade_audit model3 "$@"; }
 
 saturn_audit() {
   local root="$MOUNT/roms/sega/saturn"
@@ -1789,6 +1796,8 @@ case "${1:-menu}" in
   wii-art) wii_art ;;
   saturn-audit) saturn_audit "${@:2}" ;;
   atomiswave-audit) atomiswave_audit "${@:2}" ;;
+  model2-audit) model2_audit "${@:2}" ;;
+  model3-audit) model3_audit "${@:2}" ;;
   saturn-rename) saturn_rename ;;
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
