@@ -1370,27 +1370,6 @@ arcade_completeness() {
   root="$MOUNT/roms/sega/$system"
   mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
   report="$HOME/retrodb-exports/RetroDB-Sega-$label-Completeness.csv"
-  local -a sources=()
-  local board folder
-  for board in atomiswave model2 model3; do
-    candidate="$MOUNT/roms/sega/$board"
-    if [[ "$candidate" != "$root" ]] && sudo test -d "$candidate"; then sources+=(--source "$candidate"); fi
-    for folder in z-incoming z-recalbox; do
-      if sudo test -d "$candidate/$folder"; then sources+=(--source "$candidate/$folder"); fi
-    done
-    for folder in z-originals z-legacy; do
-      if sudo test -d "$candidate/$folder"; then
-        while IFS= read -r -d '' batch; do sources+=(--source "$batch"); done < <(sudo find "$candidate/$folder" -mindepth 1 -maxdepth 1 -type d -name 'promotion-*' -print0)
-      fi
-    done
-  done
-  local stage_dir
-  for board in atomiswave model2 model3; do
-    stage_dir="$MOUNT/roms/staging/sega/$board"
-    if sudo test -d "$stage_dir"; then
-      while IFS= read -r -d '' batch; do sources+=(--source "$batch"); done < <(sudo find "$stage_dir" -type f -iname '*.zip' -printf '%h\0' | sort -zu)
-    fi
-  done
   local -a bios_args=()
   if [[ "$system" == "atomiswave" ]]; then
     local bios="$MOUNT/recalbox/BIOS/dc/awbios.zip"
@@ -1399,7 +1378,7 @@ arcade_completeness() {
     fi
     bios_args=(--awbios "$bios")
   fi
-  ( umask 077; sudo python3 "$HERE/arcade_completeness.py" --root "$root" --dat "$dat" --output "$report" "${sources[@]}" "${bios_args[@]}" "$@" ) || return 1
+  ( umask 077; sudo python3 "$HERE/arcade_completeness.py" --root "$root" --dat "$dat" --output "$report" "${bios_args[@]}" "$@" ) || return 1
   for result in "$report" "${report%.csv}-Outstanding.csv" "${report%.csv}.json"; do
     sudo chown "$(id -un):$(id -gn)" "$result" || return 1
     chmod 0600 "$result" || return 1
