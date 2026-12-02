@@ -41,6 +41,14 @@ auto_update_menu() {
     echo '[WARN] Could not fast-forward; opening existing menu.'
   fi
 }
+# Persist the interactive console, not individual operations.
+[[ $EUID -ne 0 ]] || { echo 'Run as normal user, not root.' >&2; exit 1; }
+if [[ "${1:-menu}" == menu && -t 0 && -t 1 && -z "${TMUX:-}" ]]; then
+  if command -v tmux >/dev/null; then
+    exec tmux new-session -A -s retrodb /bin/bash "$HERE/manager.sh" "$@"
+  fi
+  echo '[WARN] tmux unavailable; SSH disconnects may interrupt operations.'
+fi
 ORIGINAL_MENU_ARGS=("$@")
 if [[ "${1:-menu}" == menu && "${RETRODB_AUTOUPDATED:-0}" != 1 ]]; then
   export RETRODB_AUTOUPDATED=1
@@ -1492,6 +1500,9 @@ xbox_import_worker() (
   local rwroot="$PILOT_ROOT/roms/microsoft/xbox"
   local journal_dir="$HOME/retrodb-exports/xbox-import-journals"
   local answer source journal rc=0
+  # Authenticate before starting, never prompt after the conversion.
+  sudo -v || return 1
+  sudo() { command sudo -n "$@"; }
   mount_ready || return 1
   sudo python3 "$HERE/xbox_import.py" preview --root "$root" || rc=$?
   if (( rc == 3 )); then
@@ -1510,38 +1521,43 @@ xbox_import_worker() (
   journal="$journal_dir/rename-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
   sudo mount -t cifs "$source" "$PILOT_ROOT" \
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
-  trap 'sudo umount "$PILOT_ROOT" || echo "[STOP] Writable mount still active."' EXIT
+  trap 'sudo umount "$PILOT_ROOT" || echo "[STOP] Writable mount still active; authenticate and unmount manually when idle."' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  ( umask 077; sudo python3 -u "$HERE/xbox_import.py" apply --root "$rwroot" --confirm "IMPORT XBOX" ) || rc=$?
-  sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
+  # The privileged worker owns its cleanup, even if the sudo timestamp expires.
+  ( umask 077; sudo /bin/bash -c '
+    trap '\''umount "$1" || { echo "[STOP] Writable mount still active." >&2; exit 1; }'\'' EXIT
+    trap "exit 130" INT
+    trap "exit 143" TERM
+    python3 -u "$2" apply --root "$3" --confirm "IMPORT XBOX"
+  ' retrodb-xbox "$PILOT_ROOT" "$HERE/xbox_import.py" "$rwroot" ) || rc=$?
+  if mountpoint -q "$PILOT_ROOT"; then
+    echo '[STOP] Writable mount still active; inspect before retrying.'
+    return 1
+  fi
   trap - EXIT
-  xbox_audit || return 1
+  if ! xbox_audit; then
+    echo '[WARN] Catalogue refresh unavailable; run Xbox audit after authenticating.'
+  fi
   (( rc == 0 )) || { echo '[STOP] Review Xbox import summary before retrying.'; return "$rc"; }
 )
 
-# A dedicated tmux session survives SSH disconnects; attach rather than launch twice.
+# The outer console is already persistent. Never nest an importer session.
 xbox_import() {
-  local session=retrodb-xbox-import answer
-  command -v tmux >/dev/null || {
-    echo '[STOP] Install tmux first: sudo apt install -y tmux'
+  local answer
+  if command -v tmux >/dev/null && tmux has-session -t '=retrodb-xbox-import' 2>/dev/null; then
+    echo '[STOP] Previous Xbox session exists. Inspect it from SSH: tmux attach -t retrodb-xbox-import'
     return 1
-  }
-  if tmux has-session -t "=$session" 2>/dev/null; then
-    tmux attach-session -t "=$session"
-    return $?
   fi
   mount_ready || return 1
   sudo python3 "$HERE/xbox_import.py" preview --root "$MOUNT/roms/microsoft/xbox" || return 1
   if mountpoint -q "$PILOT_ROOT"; then
-    echo '[STOP] Writable mount already active. Check for existing workers; unmount normally only when idle.'
+    echo '[STOP] Writable mount already active. Check for existing workers.'
     return 1
   fi
   read -rp 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
   [[ "$answer" == "IMPORT XBOX" ]] || return 0
-  # tmux new-session is atomic for a given session name. Keep the completed
-  # pane available for inspection until the operator exits it.
-  tmux new-session -s "$session" /bin/bash "$HERE/manager.sh" xbox-import-worker "IMPORT XBOX"
+  xbox_import_worker "IMPORT XBOX"
 }
 
 gamecube_rename() {
