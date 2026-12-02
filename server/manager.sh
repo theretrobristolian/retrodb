@@ -1487,7 +1487,7 @@ xbox_rename() {
   return "$rc"
 }
 
-xbox_import() {
+xbox_import_worker() (
   local root="$MOUNT/roms/microsoft/xbox"
   local rwroot="$PILOT_ROOT/roms/microsoft/xbox"
   local journal_dir="$HOME/retrodb-exports/xbox-import-journals"
@@ -1499,8 +1499,7 @@ xbox_import() {
     return 0
   fi
   (( rc == 0 )) || return "$rc"
-  read -rp 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
-  [[ "$answer" == "IMPORT XBOX" ]] || { echo 'Cancelled; no changes made.'; return 0; }
+  [[ "${1:-}" == "IMPORT XBOX" ]] || return 2
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
   if mountpoint -q "$PILOT_ROOT"; then
@@ -1511,10 +1510,38 @@ xbox_import() {
   journal="$journal_dir/rename-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.jsonl"
   sudo mount -t cifs "$source" "$PILOT_ROOT" \
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
-  ( umask 077; sudo python3 "$HERE/xbox_import.py" apply --root "$rwroot" --confirm "IMPORT XBOX" ) || rc=$?
+  trap 'sudo umount "$PILOT_ROOT" || echo "[STOP] Writable mount still active."' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  ( umask 077; sudo python3 -u "$HERE/xbox_import.py" apply --root "$rwroot" --confirm "IMPORT XBOX" ) || rc=$?
   sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
+  trap - EXIT
   xbox_audit || return 1
   (( rc == 0 )) || { echo '[STOP] Review Xbox import summary before retrying.'; return "$rc"; }
+)
+
+# A dedicated tmux session survives SSH disconnects; attach rather than launch twice.
+xbox_import() {
+  local session=retrodb-xbox-import answer
+  command -v tmux >/dev/null || {
+    echo '[STOP] Install tmux first: sudo apt install -y tmux'
+    return 1
+  }
+  if tmux has-session -t "=$session" 2>/dev/null; then
+    tmux attach-session -t "=$session"
+    return $?
+  fi
+  mount_ready || return 1
+  sudo python3 "$HERE/xbox_import.py" preview --root "$MOUNT/roms/microsoft/xbox" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then
+    echo '[STOP] Writable mount already active. Check for existing workers; unmount normally only when idle.'
+    return 1
+  fi
+  read -rp 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
+  [[ "$answer" == "IMPORT XBOX" ]] || return 0
+  # tmux new-session is atomic for a given session name. Keep the completed
+  # pane available for inspection until the operator exits it.
+  tmux new-session -s "$session" /bin/bash "$HERE/manager.sh" xbox-import-worker "IMPORT XBOX"
 }
 
 gamecube_rename() {
@@ -2127,7 +2154,7 @@ menu() {
         echo '  6) Sega Mega CD - Merge BIN tracks and tidy CUE names (retain originals)'
         echo '  7) Sega Dreamcast - Organise CHD/GDI releases (preview first)'
         echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
-        echo '  9) Microsoft Xbox - Import archives to XISO (preview first)'
+        echo '  9) Microsoft Xbox - Import / reconnect to XISO conversion'
         echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
         echo ' 11) Sega Saturn - Verified naming and BIN/CUE organisation (preview first)'
         echo ' 12) Sega Saturn - Import root ZIPs (verified merge; retain archives)'
@@ -2183,6 +2210,8 @@ case "${1:-menu}" in
   saturn-import) saturn_import ;;
   saturn-translations) saturn_translation_audit ;;
   xbox-rename) xbox_rename ;;
+  xbox-import) xbox_import ;;
+  xbox-import-worker) xbox_import_worker "${2:-}" ;;
   vita-audit) vita_audit ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
