@@ -13,6 +13,7 @@ import sys
 import time
 import contextlib
 import termios
+import threading
 
 WORKSPACE = Path('/var/lib/retrodb/work/xbox')
 RESERVE = 1024 ** 3
@@ -43,9 +44,39 @@ def tool_output():
         return {"stdout": sys.stdout, "stderr": sys.stdout}
     return {}
 
-def run(*args):
-    # Preserve tool output in the diagnostic log, not the interactive display.
-    subprocess.run([str(a) for a in args], check=True, **tool_output())
+def run(*args, stage=None, label="", output=None, expected=None):
+    # Tool output remains in the diagnostic log. Filesystem growth is an
+    # estimate only; successful process exit is the completion signal.
+    if stage is None:
+        subprocess.run([str(a) for a in args], check=True, **tool_output())
+        return
+    with subprocess.Popen([str(a) for a in args], **tool_output()) as child:
+        try:
+            while True:
+                try:
+                    rc = child.wait(timeout=2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if output is not None and expected:
+                        try:
+                            size = (output.stat().st_size if output.is_file() else
+                                    sum(p.stat().st_size for p in output.rglob("*") if p.is_file()))
+                            stage(label, min(0.99, size / expected), force=False, bytes_done=size)
+                        except OSError:
+                            pass
+            if rc:
+                raise subprocess.CalledProcessError(rc, child.args)
+        except BaseException:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+            raise
+    stage(label, 1)
+
 
 @contextlib.contextmanager
 def quiet_terminal():
@@ -73,34 +104,97 @@ def quiet_terminal():
 
 
 class Progress:
+    """Single-line batch display; a heartbeat also covers blocking I/O."""
     def __init__(self, total, console):
         self.total = total
         self.console = console
         self.completed = 0
         self.name = ""
+        self.converted = self.deferred = self.failed = 0
+        self.started = self.stage_started = time.monotonic()
+        self.stage = ""
+        self.fraction = None
+        self.bytes_done = None
         self.last = 0
+        self.lock = threading.RLock()
+        self.stop = threading.Event()
+        self.thread = None
 
-    def show(self, stage, fraction=None, force=True):
-        now = time.monotonic()
-        if not force and now - self.last < 0.25:
-            return
-        self.last = now
-        percent = 100 * self.completed // max(1, self.total)
-        bar = "#" * (percent // 5) + "-" * (20 - percent // 5)
-        detail = "working" if fraction is None else f"{int(fraction * 100)}%"
-        line = f"Overall [{bar}] {percent}% ({self.completed}/{self.total}) | {self.name} | {stage}: {detail}"
+    def __enter__(self):
         if self.console.isatty():
-            width = shutil.get_terminal_size((100, 24)).columns
-            self.console.write("\r\033[2K" + line[:max(1, width - 1)])
+            self.thread = threading.Thread(target=self.heartbeat, daemon=True)
+            self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        if self.thread:
+            self.thread.join()
+
+    def heartbeat(self):
+        while not self.stop.wait(1):
+            with self.lock:
+                if self.stage:
+                    self.render()
+
+    @staticmethod
+    def bar(fraction, width=12):
+        if fraction is None:
+            return "?" * width
+        filled = int(max(0, min(1, fraction)) * width)
+        return "#" * filled + "-" * (width - filled)
+
+    @staticmethod
+    def elapsed(seconds):
+        seconds = int(seconds)
+        return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+    def render(self):
+        now = time.monotonic()
+        self.last = now
+        overall = self.completed / max(1, self.total)
+        detail = "working" if self.fraction is None else f"{self.fraction:.0%}"
+        speed = ""
+        if self.bytes_done is not None and now - self.stage_started >= 1:
+            speed = f" | {self.bytes_done / (now-self.stage_started) / 1024**2:.1f} MiB/s"
+        status = (f"Batch [{self.bar(overall)}] {overall:.0%} {self.completed}/{self.total}"
+                  f" | OK {self.converted} Deferred {self.deferred} Failed/review {self.failed}"
+                  f" | {self.elapsed(now-self.started)}")
+        detail = (f"{self.stage} [{self.bar(self.fraction)}] {detail}"
+                  f" | {self.elapsed(now-self.stage_started)}{speed}")
+        if self.console.isatty():
+            width = max(1, shutil.get_terminal_size((100, 24)).columns - 1)
+            # Redraw a fixed three-line display; never let a long title wrap.
+            if getattr(self, "drawn", False):
+                self.console.write("\r\033[2A")
+            for index, line in enumerate((status, self.name, detail)):
+                self.console.write("\r\033[2K" + line[:width])
+                if index < 2:
+                    self.console.write("\n")
+            self.drawn = True
         else:
-            self.console.write(line + "\n")
+            self.console.write(f"{status} | {self.name} | {detail}\n")
         self.console.flush()
+
+    def show(self, stage, fraction=None, force=True, bytes_done=None):
+        with self.lock:
+            changed = stage != self.stage
+            if changed:
+                self.stage_started = time.monotonic()
+            self.stage = stage
+            self.fraction = fraction
+            self.bytes_done = bytes_done
+            if changed or force or (self.console.isatty() and time.monotonic()-self.last >= 0.5):
+                self.render()
 
     def finish(self, message):
-        if self.console.isatty():
-            self.console.write("\r\033[2K")
-        self.console.write(message + "\n")
-        self.console.flush()
+        with self.lock:
+            self.stage = ""
+            if self.console.isatty() and getattr(self, "drawn", False):
+                self.console.write("\r\033[2K\033[1A\r\033[2K\033[1A\r\033[2K")
+                self.drawn = False
+            self.console.write(message + "\n")
+            self.console.flush()
 
 
 def move_new(src, dst):
@@ -123,15 +217,35 @@ def game_root(folder):
         raise ValueError("Expected exactly one game root")
     return matches[0]
 
-def manifest(root):
-    result = {}
+def hash_stream(handle, stage, label, total, offset=0):
+    digest = hashlib.sha256()
+    done = offset
+    while chunk := handle.read(4 * 1024**2):
+        digest.update(chunk)
+        done += len(chunk)
+        stage(label, min(1, done / max(1, total)), force=False, bytes_done=done)
+    return digest.hexdigest(), done
+
+
+def manifest(root, stage=lambda *a, **kw: None, label="Hashing files"):
+    stage(label + " (inventory)")
+    files = []
+    total = 0
     for p in root.rglob("*"):
         if p.is_symlink() or not (p.is_file() or p.is_dir()):
             raise ValueError("Unsupported filesystem entry: " + str(p))
         if p.is_file():
-            with p.open("rb") as f:
-                result[p.relative_to(root).as_posix()] = hashlib.file_digest(f, "sha256").hexdigest()
+            files.append(p)
+            total += p.stat().st_size
+    result = {}
+    done = 0
+    stage(label, 0, bytes_done=0)
+    for p in files:
+        with p.open("rb") as f:
+            result[p.relative_to(root).as_posix()], done = hash_stream(f, stage, label, total, done)
+    stage(label, 1, bytes_done=done)
     return result
+
 
 def title_name(source):
     # Preserve known region tags, never invent a region from an archive name.
@@ -167,14 +281,14 @@ def process(root, source, seven, xiso, progress=None):
     require_space(WORKSPACE, 2 * (size + overhead))
     require_space(root, size + overhead)
     print('[OK] Disk space preflight passed', flush=True)
-    stage("Extracting")
+    stage("Extracting (estimated)")
     print("[RUN] Extracting", source.name, flush=True)
     with tempfile.TemporaryDirectory(prefix="retrodb-xbox-", dir=WORKSPACE) as work:
         work = Path(work)
         extracted = work / "source"
         extracted.mkdir()
         try:
-            run(seven, "x", "-y", "-o" + str(extracted), "--", source.resolve())
+            run(seven, "x", "-y", "-o" + str(extracted), "--", source.resolve(), stage=stage, label="Extracting (estimated)", output=extracted, expected=size)
         except subprocess.CalledProcessError:
             # Test independently: a disk-full or permission failure is not a corrupt archive.
             test = subprocess.run([seven, "t", "--", str(source.resolve())], **tool_output())
@@ -183,7 +297,7 @@ def process(root, source, seven, xiso, progress=None):
                 print("ERROR ARCHIVE", source.name)
                 return False
             raise
-        manifest(extracted)
+        manifest(extracted, stage, "Validating extracted files")
         game = game_root(extracted)
         print("[OK] Archive extracted; game root identified", flush=True)
         target = root / title_name(source)
@@ -192,22 +306,22 @@ def process(root, source, seven, xiso, progress=None):
             raise FileExistsError("Output or archived source already exists")
         # Keep executable bytes unchanged for this first verified importer.
         # Updater removal requires known hashes; never delete by basename alone.
-        expected = manifest(game)
+        expected = manifest(game, stage, "Hashing source game")
         image = work / "game.iso"
         size = sum(p.stat().st_size for p in game.rglob("*") if p.is_file())
         require_space(work, size + 64 * 1024**2)
-        stage("Creating XISO")
+        stage("Creating XISO (estimated)")
         print("[RUN] Creating XISO", flush=True)
-        run(xiso, "-q", "-m", "-c", game, image)
+        run(xiso, "-q", "-m", "-c", game, image, stage=stage, label="Creating XISO (estimated)", output=image, expected=size)
         # The manifest is retained in memory; discard only our temporary extraction.
         shutil.rmtree(extracted)
         require_space(work, size + 64 * 1024**2)
-        stage("Verifying XISO")
+        stage("Extracting XISO for verification (estimated)")
         print("[RUN] Verifying XISO", flush=True)
         verify = work / "verify"
         verify.mkdir()
-        run(xiso, "-q", "-x", "-d", verify, image)
-        actual = manifest(game_root(verify))
+        run(xiso, "-q", "-x", "-d", verify, image, stage=stage, label="Extracting XISO for verification (estimated)", output=verify, expected=size)
+        actual = manifest(game_root(verify), stage, "Hashing round-trip files")
         if expected != actual:
             raise ValueError("XISO round-trip verification failed")
         shutil.rmtree(verify)
@@ -226,8 +340,8 @@ def process(root, source, seven, xiso, progress=None):
                     while chunk := f.read(4 * 1024**2):
                         out.write(chunk)
                         copied += len(chunk)
-                        stage("Publishing", copied / max(1, total), force=False)
-                    stage("Verifying NAS copy")
+                        stage("Publishing", copied / max(1, total), force=False, bytes_done=copied)
+                    stage("Flushing NAS copy")
                 out.flush()
                 os.fsync(out.fileno())
             except BaseException:
@@ -235,8 +349,14 @@ def process(root, source, seven, xiso, progress=None):
                 raise
         try:
             with image.open("rb") as a, staged.open("rb") as b:
-                if hashlib.file_digest(a, "sha256").digest() != hashlib.file_digest(b, "sha256").digest():
+                total = image.stat().st_size
+                stage("Verifying local XISO", 0, bytes_done=0)
+                local_hash, _ = hash_stream(a, stage, "Verifying local XISO", total)
+                stage("Verifying NAS copy", 0, bytes_done=0)
+                nas_hash, _ = hash_stream(b, stage, "Verifying NAS copy", total)
+                if local_hash != nas_hash:
                     raise ValueError("NAS copy verification failed")
+            stage("Publishing verified filename")
             move_new(staged, target)
             move_new(source, done)
         finally:
@@ -249,14 +369,16 @@ def main():
     p.add_argument("operation", choices=("preview", "apply"))
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--confirm")
+    p.add_argument("--verbose", action="store_true", help="List every proposed archive in preview")
     p.add_argument("--limit", type=int, default=None, help="Optional maximum number of archives")
     a = p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Xbox root unavailable")
     sources = candidates(a.root)
     if a.operation == "preview":
-        for source in sources:
-            print("PROPOSED", source.name, "->", title_name(source))
+        if a.verbose:
+            for source in sources:
+                print("PROPOSED", source.name, "->", title_name(source))
         print(f"[SUMMARY] {len(sources)} eligible archives")
         return
     if a.confirm != "IMPORT XBOX" or (a.limit is not None and a.limit < 1):
@@ -275,10 +397,12 @@ def main():
         raise ValueError("Invalid Xbox workspace")
     console = sys.stdout
     progress = Progress(len(selected), console)
-    with quiet_terminal(), tempfile.NamedTemporaryFile(mode="w", prefix="import-", suffix=".log", dir=WORKSPACE, delete=False) as log:
+    with quiet_terminal(), progress, tempfile.NamedTemporaryFile(mode="w", buffering=1, prefix="import-", suffix=".log", dir=WORKSPACE, delete=False) as log:
         progress.finish(f"[INFO] Diagnostic log: {log.name}")
         for i, source in enumerate(selected, 1):
-            progress.name = source.name
+            with progress.lock:
+                progress.stage = ""
+                progress.name = source.name
             attempted += 1
             stop = False
             try:
@@ -304,7 +428,12 @@ def main():
                 progress.finish(f"[REVIEW] {source.name}: {e}")
             finally:
                 log.flush()
-                progress.completed = i
+                with progress.lock:
+                    progress.completed = i
+                    progress.converted = done
+                    progress.deferred = skipped
+                    progress.failed = errors + review
+                    progress.stage = ""
             if stop:
                 break
         progress.finish(f"[INFO] Processed {progress.completed}/{len(selected)} archives")
