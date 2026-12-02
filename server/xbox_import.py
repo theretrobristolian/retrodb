@@ -9,6 +9,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
+import time
+import contextlib
 
 WORKSPACE = Path('/var/lib/retrodb/work/xbox')
 RESERVE = 1024 ** 3
@@ -34,8 +37,45 @@ def archive_size(seven, source):
 ARCHIVES = {".zip", ".7z"}
 EXEMPT = {"z-done", "z-error", "god"}
 
+def tool_output():
+    if sys.stdout is not sys.__stdout__ and hasattr(sys.stdout, "name") and isinstance(sys.stdout.name, str):
+        return {"stdout": sys.stdout, "stderr": sys.stdout}
+    return {}
+
 def run(*args):
-    subprocess.run([str(a) for a in args], check=True)
+    # Preserve tool output in the diagnostic log, not the interactive display.
+    subprocess.run([str(a) for a in args], check=True, **tool_output())
+
+class Progress:
+    def __init__(self, total, console):
+        self.total = total
+        self.console = console
+        self.completed = 0
+        self.name = ""
+        self.last = 0
+
+    def show(self, stage, fraction=None, force=True):
+        now = time.monotonic()
+        if not force and now - self.last < 0.25:
+            return
+        self.last = now
+        percent = 100 * self.completed // max(1, self.total)
+        bar = "#" * (percent // 5) + "-" * (20 - percent // 5)
+        detail = "working" if fraction is None else f"{int(fraction * 100)}%"
+        line = f"Overall [{bar}] {percent}% ({self.completed}/{self.total}) | {self.name} | {stage}: {detail}"
+        if self.console.isatty():
+            width = shutil.get_terminal_size((100, 24)).columns
+            self.console.write("\r\033[2K" + line[:max(1, width - 1)])
+        else:
+            self.console.write(line + "\n")
+        self.console.flush()
+
+    def finish(self, message):
+        if self.console.isatty():
+            self.console.write("\r\033[2K")
+        self.console.write(message + "\n")
+        self.console.flush()
+
 
 def move_new(src, dst):
     if any(p.name.casefold() == dst.name.casefold() for p in dst.parent.iterdir()):
@@ -81,14 +121,16 @@ def archive_dir(root, name):
         raise ValueError("Invalid archive destination")
     return p
 
-def process(root, source, seven, xiso):
+def process(root, source, seven, xiso, progress=None):
+    stage = progress.show if progress else lambda *args, **kwargs: None
+    stage("Preflight")
     before = source.stat()
     WORKSPACE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if WORKSPACE.is_symlink() or not WORKSPACE.is_dir():
         raise ValueError("Invalid Xbox workspace")
     size = archive_size(seven, source)
     if size is None:
-        test = subprocess.run([seven, 't', '--', str(source.resolve())])
+        test = subprocess.run([seven, 't', '--', str(source.resolve())], **tool_output())
         if test.returncode == 2 and source.stat() == before:
             move_new(source, archive_dir(root, 'z-error') / source.name)
             print('[ERROR] Archive test failed:', source.name)
@@ -99,6 +141,7 @@ def process(root, source, seven, xiso):
     require_space(WORKSPACE, 2 * (size + overhead))
     require_space(root, size + overhead)
     print('[OK] Disk space preflight passed', flush=True)
+    stage("Extracting")
     print("[RUN] Extracting", source.name, flush=True)
     with tempfile.TemporaryDirectory(prefix="retrodb-xbox-", dir=WORKSPACE) as work:
         work = Path(work)
@@ -108,7 +151,7 @@ def process(root, source, seven, xiso):
             run(seven, "x", "-y", "-o" + str(extracted), "--", source.resolve())
         except subprocess.CalledProcessError:
             # Test independently: a disk-full or permission failure is not a corrupt archive.
-            test = subprocess.run([seven, "t", "--", str(source.resolve())])
+            test = subprocess.run([seven, "t", "--", str(source.resolve())], **tool_output())
             if test.returncode == 2 and source.stat() == before:
                 move_new(source, archive_dir(root, "z-error") / source.name)
                 print("ERROR ARCHIVE", source.name)
@@ -127,11 +170,13 @@ def process(root, source, seven, xiso):
         image = work / "game.iso"
         size = sum(p.stat().st_size for p in game.rglob("*") if p.is_file())
         require_space(work, size + 64 * 1024**2)
+        stage("Creating XISO")
         print("[RUN] Creating XISO", flush=True)
         run(xiso, "-q", "-m", "-c", game, image)
         # The manifest is retained in memory; discard only our temporary extraction.
         shutil.rmtree(extracted)
         require_space(work, size + 64 * 1024**2)
+        stage("Verifying XISO")
         print("[RUN] Verifying XISO", flush=True)
         verify = work / "verify"
         verify.mkdir()
@@ -144,12 +189,19 @@ def process(root, source, seven, xiso):
         if (source.stat().st_size, source.stat().st_mtime_ns) != (before.st_size, before.st_mtime_ns):
             raise ValueError("Source changed during import")
         require_space(root, image.stat().st_size)
+        stage("Publishing")
         print("[RUN] Publishing verified XISO to RetroNAS", flush=True)
         with tempfile.NamedTemporaryFile(dir=root, prefix=".xbox-", suffix=".partial", delete=False) as out:
             staged = Path(out.name)
             try:
                 with image.open("rb") as f:
-                    shutil.copyfileobj(f, out)
+                    copied = 0
+                    total = image.stat().st_size
+                    while chunk := f.read(4 * 1024**2):
+                        out.write(chunk)
+                        copied += len(chunk)
+                        stage("Publishing", copied / max(1, total), force=False)
+                    stage("Verifying NAS copy")
                 out.flush()
                 os.fsync(out.fileno())
             except BaseException:
@@ -176,9 +228,10 @@ def main():
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Xbox root unavailable")
     sources = candidates(a.root)
-    for source in sources:
-        print("PROPOSED", source.name, "->", title_name(source))
     if a.operation == "preview":
+        for source in sources:
+            print("PROPOSED", source.name, "->", title_name(source))
+        print(f"[SUMMARY] {len(sources)} eligible archives")
         return
     if a.confirm != "IMPORT XBOX" or (a.limit is not None and a.limit < 1):
         p.error("Explicit confirmation and positive limit required")
@@ -191,26 +244,44 @@ def main():
     selected = sources[:a.limit]
     done = errors = review = skipped = attempted = 0
     skipped_names = []
-    for i, source in enumerate(selected, 1):
-        print(f'\n[{i}/{len(selected)}] {source.name}', flush=True)
-        attempted += 1
-        try:
-            if process(a.root, source, seven, xiso):
-                done += 1
-            else:
-                errors += 1
-        except SpaceError as e:
-            if e.path.is_relative_to(WORKSPACE):
-                skipped += 1
-                skipped_names.append(source.name)
-                print("[SKIP] Local workspace:", source.name, e, flush=True)
-                continue
-            review += 1
-            print("[STOP] NAS capacity:", source.name, e, flush=True)
-            break
-        except (OSError, ValueError, subprocess.CalledProcessError) as e:
-            review += 1
-            print("REVIEW", source.name, e)
+    WORKSPACE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if WORKSPACE.is_symlink() or not WORKSPACE.is_dir():
+        raise ValueError("Invalid Xbox workspace")
+    console = sys.stdout
+    progress = Progress(len(selected), console)
+    with tempfile.NamedTemporaryFile(mode="w", prefix="import-", suffix=".log", dir=WORKSPACE, delete=False) as log:
+        progress.finish(f"[INFO] Diagnostic log: {log.name}")
+        for i, source in enumerate(selected, 1):
+            progress.name = source.name
+            attempted += 1
+            stop = False
+            try:
+                with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                    if process(a.root, source, seven, xiso, progress):
+                        done += 1
+                    else:
+                        errors += 1
+                        progress.finish(f"[ERROR] Archive: {source.name}")
+            except SpaceError as e:
+                print(str(e), file=log)
+                if e.path.is_relative_to(WORKSPACE):
+                    skipped += 1
+                    skipped_names.append(source.name)
+                    progress.finish(f"[DEFERRED] {source.name}: {e}")
+                else:
+                    review += 1
+                    progress.finish(f"[STOP] NAS capacity: {source.name}: {e}")
+                    stop = True
+            except (OSError, ValueError, subprocess.CalledProcessError) as e:
+                review += 1
+                print(str(e), file=log)
+                progress.finish(f"[REVIEW] {source.name}: {e}")
+            finally:
+                log.flush()
+                progress.completed = i
+            if stop:
+                break
+        progress.finish(f"[INFO] Processed {progress.completed}/{len(selected)} archives")
     print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Skipped (local space): {skipped} | Not attempted: {len(selected)-attempted}')
     for name in skipped_names:
         print('[DEFERRED]', name)
