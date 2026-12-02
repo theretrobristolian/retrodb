@@ -12,6 +12,7 @@ import tempfile
 import sys
 import time
 import contextlib
+import termios
 
 WORKSPACE = Path('/var/lib/retrodb/work/xbox')
 RESERVE = 1024 ** 3
@@ -45,6 +46,31 @@ def tool_output():
 def run(*args):
     # Preserve tool output in the diagnostic log, not the interactive display.
     subprocess.run([str(a) for a in args], check=True, **tool_output())
+
+@contextlib.contextmanager
+def quiet_terminal():
+    """Suppress accidental input echo while retaining terminal signals."""
+    if not sys.stdin.isatty():
+        yield
+        return
+    fd = sys.stdin.fileno()
+    try:
+        saved = termios.tcgetattr(fd)
+        quiet = saved.copy()
+        quiet[3] &= ~(termios.ECHO | termios.ECHONL)
+        termios.tcsetattr(fd, termios.TCSANOW, quiet)
+    except OSError:
+        yield
+        return
+    try:
+        yield
+    finally:
+        # Discard queued scroll/arrow events before returning to menu prompts.
+        try:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+        except OSError:
+            pass
+
 
 class Progress:
     def __init__(self, total, console):
@@ -249,7 +275,7 @@ def main():
         raise ValueError("Invalid Xbox workspace")
     console = sys.stdout
     progress = Progress(len(selected), console)
-    with tempfile.NamedTemporaryFile(mode="w", prefix="import-", suffix=".log", dir=WORKSPACE, delete=False) as log:
+    with quiet_terminal(), tempfile.NamedTemporaryFile(mode="w", prefix="import-", suffix=".log", dir=WORKSPACE, delete=False) as log:
         progress.finish(f"[INFO] Diagnostic log: {log.name}")
         for i, source in enumerate(selected, 1):
             progress.name = source.name
