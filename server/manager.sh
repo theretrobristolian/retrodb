@@ -49,6 +49,14 @@ if [[ "${1:-menu}" == menu && -t 0 && -t 1 && -z "${TMUX:-}" ]]; then
   fi
   echo '[WARN] tmux unavailable; SSH disconnects may interrupt operations.'
 fi
+# Capture trackpad wheel events in the dedicated session instead of sending
+# arrow-key escape sequences to the foreground operation. Do not change
+# unrelated tmux sessions or the user's global configuration.
+if [[ "${1:-menu}" == menu && -n "${TMUX:-}" ]]; then
+  if [[ "$(tmux display-message -p '#S' 2>/dev/null || true)" == retrodb ]]; then
+    tmux set-option -t '=retrodb' mouse on || echo '[WARN] Could not enable tmux scrolling.'
+  fi
+fi
 ORIGINAL_MENU_ARGS=("$@")
 if [[ "${1:-menu}" == menu && "${RETRODB_AUTOUPDATED:-0}" != 1 ]]; then
   export RETRODB_AUTOUPDATED=1
