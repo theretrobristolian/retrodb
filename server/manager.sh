@@ -175,7 +175,7 @@ audit_task() {
   if [[ "${AUDIT_VERBOSE:-0}" == 1 ]]; then
     printf '  %s\n' "$label"
     # Preserve the worker exit status, including when logging fails.
-    "$@" 2>&1 | tee -a "$log" || rc=$?
+    "$@" </dev/null 2>&1 | tee -a "$log" || rc=$?
   elif [[ -t 1 ]]; then
     printf '  %-26s Running' "$label"
     (
@@ -195,12 +195,12 @@ audit_task() {
       done
     ) &
     local renderer=$!
-    "$@" >>"$log" 2>&1 || rc=$?
+    "$@" </dev/null >>"$log" 2>&1 || rc=$?
     kill "$renderer" 2>/dev/null || true
     wait "$renderer" 2>/dev/null || true
     printf '\r\033[2K'
   else
-    "$@" >>"$log" 2>&1 || rc=$?
+    "$@" </dev/null >>"$log" 2>&1 || rc=$?
   fi
   if (( rc != 0 )); then
     printf '  %-26s FAILED (%ss) — %s\n' "$label" "$((SECONDS-started))" "$log" >&2
@@ -434,7 +434,29 @@ audit() (
     done
   ) &
   audit_keepalive=$!
-  trap 'kill "$audit_keepalive" 2>/dev/null || true; wait "$audit_keepalive" 2>/dev/null || true' EXIT
+  # During a noninteractive audit, disable input echo (including escape
+  # sequences sent by macOS trackpad scrolling). Keep ISIG for Ctrl-C.
+  # Do this only after authentication, and restore/flush before any menu.
+  local audit_tty_state=""
+  audit_cleanup() {
+    kill "$audit_keepalive" 2>/dev/null || true
+    wait "$audit_keepalive" 2>/dev/null || true
+    if [[ -n "$audit_tty_state" ]]; then
+      if ! python3 -c 'import sys,termios; fd=sys.stdin.fileno(); termios.tcflush(fd,termios.TCIFLUSH)' </dev/tty 2>/dev/null; then
+        :
+      fi
+      stty "$audit_tty_state" </dev/tty 2>/dev/null || true
+    fi
+  }
+  trap audit_cleanup EXIT
+  if [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; then
+    audit_tty_state="$(stty -g </dev/tty 2>/dev/null)" || audit_tty_state=""
+    if [[ -n "$audit_tty_state" ]]; then
+      stty -echo -echonl </dev/tty 2>/dev/null || true
+      # Disable terminal mouse reporting modes; leave tmux scrollback alone.
+      printf '\033[?1000l\033[?1002l\033[?1003l\033[?1006l'
+    fi
+  fi
   trap 'exit 130' INT
   trap 'exit 143' TERM
   # Scope noninteractive sudo to this audit subshell.
