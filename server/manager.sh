@@ -181,9 +181,11 @@ audit_task() {
     (
       while true; do
         sleep 1
-        line="$(tail -n 100 "$log" | grep -E '^\[[0-9]+/[0-9]+\]|^\[RUN\].*[0-9]+/[0-9]+ checked' | tail -n 1 || true)"
+        line="$(tail -n 100 "$log" | grep -E '^\[[0-9]+/[0-9]+\]|^\[RUN\].*[0-9]+/[0-9]+ checked|^\[PHASE\] ' | tail -n 1 || true)"
         progress=""
-        if [[ "$line" =~ ([0-9]+)/([0-9]+) ]]; then
+        if [[ "$line" == "[PHASE] "* ]]; then
+          progress=" | ${line#*] }"
+        elif [[ "$line" =~ ([0-9]+)/([0-9]+) ]]; then
           n="${BASH_REMATCH[1]}"; total="${BASH_REMATCH[2]}"
           if (( 10#$total > 0 && 10#$n <= 10#$total )); then
             progress=" | $((100*10#$n/10#$total))% scanned ($n/$total)"
@@ -202,6 +204,10 @@ audit_task() {
   fi
   if (( rc != 0 )); then
     printf '  %-26s FAILED (%ss) — %s\n' "$label" "$((SECONDS-started))" "$log" >&2
+    if grep -qiE 'sudo:.*(password|authentication|terminal)' "$log"; then
+      printf '  [STOP] Sudo authentication unavailable. Reauthenticate and restart the audit.\n' >&2
+    fi
+    tail -n 5 "$log" >&2
     return "$rc"
   fi
   if [[ -n "$report" && -r "$report" ]]; then
@@ -411,13 +417,28 @@ sync_gamedb() {
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python -m retrodb.providers.gamedb --platform playstation
 }
 
-audit() {
+audit() (
   local AUDIT_LOG_DIR="" AUDIT_LOG_INDEX=0 AUDIT_VERBOSE=0 audit_started=$SECONDS
   local -a AUDIT_COMPLETED_SLUGS=()
   case "${1:-}" in "") ;; --verbose) AUDIT_VERBOSE=1 ;; *) echo 'Usage: retrodb audit [--verbose]' >&2; return 2 ;; esac
   printf '\nRetroDB — Collection audit (read-only)\n'
   mount_ready || { echo 'Audit cancelled: RetroNAS unavailable.' >&2; return 1; }
-  sudo -v || return 1
+  # Authenticate visibly before redirecting worker output. Refresh this
+  # session's normal sudo timestamp without changing sudoers or storing passwords.
+  command sudo -v || return 1
+  local audit_owner=$BASHPID audit_keepalive
+  (
+    while kill -0 "$audit_owner" 2>/dev/null; do
+      command sudo -n -v >/dev/null 2>&1 || exit 1
+      sleep 30
+    done
+  ) &
+  audit_keepalive=$!
+  trap 'kill "$audit_keepalive" 2>/dev/null || true; wait "$audit_keepalive" 2>/dev/null || true' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # Scope noninteractive sudo to this audit subshell.
+  sudo() { command sudo -n "$@"; }
   sudo test -x /opt/retrodb-tools/RAHasher || { echo '[ERROR] RAHasher unavailable.' >&2; return 1; }
   audit_log_init || return 1
   audit_section "Shared preparation"
@@ -456,7 +477,7 @@ PY
     return "$reconcile_rc"
   fi
   printf '\n[COMPLETE] Collection audit and workbook ready. ROMs remained read-only.\n'
-}
+)
 
 patch_audit() {
   # The full audit MUST NOT run patch-prepare: it reads whole ISO/BIN
@@ -1849,20 +1870,24 @@ saturn_audit() {
   saturn_catalogue || return 1
   mkdir -p -m 0700 "$HOME/retrodb-exports" || return 1
   saturn_scan "$root" audit --output "$report" "$@" || return 1
+  echo "[PHASE] Preparing Saturn reports"
   sudo chown "$(id -un):$(id -gn)" "$report" || return 1
   chmod 0600 "$report"
   local actions="$HOME/retrodb-exports/RetroDB-Sega-Saturn-Actions.csv"
   local staged="/var/lib/retrodb/reports/saturn-portal-sync.csv" rc=0
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  echo "[PHASE] Saturn release metadata"
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
     -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-saturn --audit "$staged" || echo '[WARNING] Release metadata unavailable; using cached descriptions.'
+  echo "[PHASE] Saturn actions report"
   saturn_scan "$root" audit --enrich-only "$report" --output "$report" --actions "$actions" || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" "$actions" || return 1
   chmod 0600 "$report" "$actions"
   echo "[READY] $actions"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  echo "[PHASE] Saturn database synchronisation"
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
     -m retrodb.saturn_sync --audit "$staged" --mount-root "$MOUNT" || rc=$?
   sudo rm -f "$staged"
