@@ -249,7 +249,7 @@ def manifest(root, stage=lambda *a, **kw: None, label="Hashing files"):
 
 def title_name(source):
     # Preserve known region tags, never invent a region from an archive name.
-    name = re.sub(r"\s*\[!\]", "", source.stem).strip()
+    name = re.sub(r"\s*\[(?:!|ISO)\]", "", source.stem, flags=re.I).strip()
     if not name or name in {".", ".."}:
         raise ValueError("Invalid title")
     return name + ".iso"
@@ -298,7 +298,33 @@ def process(root, source, seven, xiso, progress=None):
                 return False
             raise
         manifest(extracted, stage, "Validating extracted files")
-        game = game_root(extracted)
+        # Detect payload by contents rather than archive filename. Only accept
+        # a single disc image when no loose game executable exists.
+        loose = [p for p in extracted.rglob("*") if p.is_file() and p.name.lower() == "default.xbe"]
+        images = [p for p in extracted.rglob("*") if p.is_file() and p.suffix.lower() == ".iso"]
+        if loose:
+            if images:
+                raise ValueError("Mixed loose game and ISO payload; manual review required")
+            game = game_root(extracted)
+        elif len(images) == 1:
+            payload = images[0]
+            # extract-xiso recognises Xbox disc filesystems, including supported
+            # full-disc layouts. Never publish an unvalidated inner ISO.
+            payload_size = payload.stat().st_size
+            require_space(work, payload_size + 64 * 1024**2)
+            decoded = work / "decoded"
+            decoded.mkdir()
+            stage("Extracting embedded Xbox ISO (estimated)")
+            run(xiso, "-q", "-x", "-d", decoded, payload, stage=stage,
+                label="Extracting embedded Xbox ISO (estimated)", output=decoded, expected=payload_size)
+            game_root(decoded)
+            # Free the local inner ISO only after successful extraction.
+            shutil.rmtree(extracted)
+            decoded.rename(extracted)
+            game = game_root(extracted)
+            print("[OK] Embedded Xbox ISO extracted; rebuilding verified XISO", flush=True)
+        else:
+            raise ValueError(f"Expected one loose game or one Xbox ISO; found {len(images)} ISO images")
         print("[OK] Archive extracted; game root identified", flush=True)
         target = root / title_name(source)
         done = archive_dir(root, "z-done") / source.name
@@ -440,8 +466,8 @@ def main():
     print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Skipped (local space): {skipped} | Not attempted: {len(selected)-attempted}')
     for name in skipped_names:
         print('[DEFERRED]', name)
-    if errors or review:
-        raise SystemExit(1)
+    if errors or review or skipped:
+        raise SystemExit(10)  # Batch completed with exceptions; not a fatal worker error.
 
 if __name__ == "__main__":
     main()
