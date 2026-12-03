@@ -922,7 +922,15 @@ run() {
     *) title="${title//_/ }"; title="${title^}" ;;
   esac
   operation_screen "$title"
-  if "$@"; then echo '[OK] Operation completed.'; else echo '[ERROR] Operation failed.' >&2; fi
+  local result=0
+  "$@" || result=$?
+  if (( result == 0 )); then
+    echo '[OK] Operation completed.'
+  elif [[ "$1" == xbox_import ]] && (( result == 10 )); then
+    echo '[WARN] Operation completed with exceptions. Review the summary above.'
+  else
+    echo '[ERROR] Operation failed.' >&2
+  fi
 }
 service_details() {
   echo
@@ -1565,17 +1573,30 @@ xbox_import_worker() (
     trap '\''umount "$1" || { echo "[STOP] Writable mount still active." >&2; exit 1; }'\'' EXIT
     trap "exit 130" INT
     trap "exit 143" TERM
-    python3 -u "$2" apply --root "$3" --confirm "IMPORT XBOX"
-  ' retrodb-xbox "$PILOT_ROOT" "$HERE/xbox_import.py" "$rwroot" ) || rc=$?
+    rc=0
+    python3 -u "$2" apply --root "$3" --confirm "IMPORT XBOX" || rc=$?
+    # Close the writable mount before refreshing the read-only catalogue.
+    umount "$1" || { echo "[STOP] Writable mount still active." >&2; exit 1; }
+    trap - EXIT
+    if (( rc != 0 && rc != 10 )); then exit "$rc"; fi
+    echo "[RUN] Refreshing Xbox catalogue"
+    if ! runuser -u retrodb -- env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python -m retrodb.xbox_sync --mount-root "$4"; then
+      echo "[WARN] Catalogue refresh failed; run Xbox audit separately." >&2
+      rc=10
+    else
+      if grep -q "^RETRODB_THEGAMESDB_API_KEY=." /etc/retrodb/retrodb.env; then
+        runuser -u retrodb -- env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python -m retrodb.providers.thegamesdb --platform xbox --env-file /etc/retrodb/retrodb.env --limit 30 || { echo "[WARN] Optional Xbox metadata refresh failed."; rc=10; }
+      fi
+      echo "[READY] Xbox available at /library/xbox"
+    fi
+    exit "$rc"
+  ' retrodb-xbox "$PILOT_ROOT" "$HERE/xbox_import.py" "$rwroot" "$MOUNT" ) || rc=$?
   if mountpoint -q "$PILOT_ROOT"; then
     echo '[STOP] Writable mount still active; inspect before retrying.'
     return 1
   fi
   trap - EXIT
-  if ! xbox_audit; then
-    echo '[WARN] Catalogue refresh unavailable; run Xbox audit after authenticating.'
-  fi
-  (( rc == 0 )) || { echo '[STOP] Review Xbox import summary before retrying.'; return "$rc"; }
+  return "$rc"
 )
 
 # The outer console is already persistent. Never nest an importer session.
