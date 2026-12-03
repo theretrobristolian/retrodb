@@ -96,8 +96,18 @@ protected_status() {
     echo "protected / unavailable"
   fi
 }
+screen_clear() {
+  if [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; then
+    printf '\033[2J\033[H'
+  fi
+}
+operation_screen() {
+  screen_clear
+  printf 'RetroDB / %s\n' "$1"
+  printf '%s\n\n' '----------------------------------------------------------------'
+}
 header() {
-  [[ ! -t 1 ]] || printf '\033[2J\033[H'
+  screen_clear
   cat <<'ART'
  ____      _             ____  ____
 |  _ \ ___| |_ _ __ ___ |  _ \| __ )
@@ -896,7 +906,24 @@ opl_recover() {
   return "$result"
 }
 
-run() { if "$@"; then echo '[OK] Operation completed.'; else echo '[ERROR] Operation failed.' >&2; fi; }
+run() {
+  local title="$1"
+  case "$1" in
+    audit) title="Collection audit" ;;
+    patch_apply) title="Patch PlayStation games" ;;
+    xbox_import) title="Xbox / Archive import" ;;
+    xbox_rename) title="Xbox / Canonical naming" ;;
+    export_csv) title="Export reports" ;;
+    ps1_rename_all) title="PlayStation / Rename games" ;;
+    opl_update_all) title="PlayStation 2 / Rename games" ;;
+    ps3_audit_rename) title="PlayStation 3 / Rename games" ;;
+    permissions_menu) title="Server permissions" ;;
+    bash) title="Maintenance / ${3:-Operation}" ;;
+    *) title="${title//_/ }"; title="${title^}" ;;
+  esac
+  operation_screen "$title"
+  if "$@"; then echo '[OK] Operation completed.'; else echo '[ERROR] Operation failed.' >&2; fi
+}
 service_details() {
   echo
   systemctl --no-pager --full status retrodb.service xerabora.service || true
@@ -944,9 +971,10 @@ retronas_menu() {
     echo '----------------------------------------------------------------'
     read -rp 'Choose an option: ' choice || return 0
     case "$choice" in
-      1) sudo bash "$HERE/retronas.sh" mount; pause ;;
-      2) sudo journalctl -u "$(systemd-escape --path --suffix=mount "$MOUNT")" -n 70 --no-pager; pause ;;
+      1) operation_screen "RetroNAS / Refresh mount"; sudo bash "$HERE/retronas.sh" mount; pause ;;
+      2) operation_screen "RetroNAS / Mount error log"; sudo journalctl -u "$(systemd-escape --path --suffix=mount "$MOUNT")" -n 70 --no-pager; pause ;;
       3)
+        operation_screen 'RetroNAS / Connection settings'
         echo ' This replaces the mount settings and saved SMB login.'
         echo ' It restarts the RetroNAS mount; do not run during an audit.'
         read -rp 'Continue? [y/n] (default: no) ' confirm
@@ -954,7 +982,7 @@ retronas_menu() {
           sudo bash "$HERE/configure-retronas.sh"
         fi
         pause ;;
-      4) sudo bash "$HERE/enable-retronas-automount.sh"; pause ;;
+      4) operation_screen "RetroNAS / Startup configuration"; sudo bash "$HERE/enable-retronas-automount.sh"; pause ;;
       0|q|Q) return 0 ;;
       *) echo 'Invalid option.'; pause ;;
     esac
@@ -1565,6 +1593,7 @@ xbox_import() {
   fi
   read -rp 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
   [[ "$answer" == "IMPORT XBOX" ]] || return 0
+  operation_screen "Xbox / Archive conversion"
   xbox_import_worker "IMPORT XBOX"
 }
 
@@ -1985,8 +2014,8 @@ more_menu() {
       6) run bash "$HERE/maintenance.sh" retrodb; pause ;;
       7) run bash "$HERE/maintenance.sh" system; pause ;;
       8) retronas_menu ;;
-      9) online_import_menu; pause ;;
-     10) xlink_import_menu; pause ;;
+      9) run online_import_menu; pause ;;
+     10) run xlink_import_menu; pause ;;
       0|q|Q) return 0 ;;
       *) echo 'Invalid option.'; pause ;;
     esac
@@ -2146,6 +2175,47 @@ permissions_menu() {
   sudo -n /usr/bin/python3 "$script"
 }
 
+rename_menu() {
+  local platform_choice
+  while true; do
+    operation_screen 'Rename and import games'
+    echo '  1) PlayStation 1 - Rename all eligible BIN/CUE pairs'
+    echo '  2) PlayStation 2 - Existing confirmed rename workflow'
+    echo '  3) PlayStation 3 - Preview ISO and extracted folders, then rename'
+    echo '  4) Sega 32X - Tidy ZIP names and special-build qualifiers (preview first)'
+    echo '  5) Nintendo Wii - Correct folder titles, preserving [DISC_ID]'
+    echo '  6) Sega Mega CD - Merge BIN tracks and tidy CUE names (retain originals)'
+    echo '  7) Sega Dreamcast - Organise CHD/GDI releases (preview first)'
+    echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
+    echo '  9) Microsoft Xbox - Import / reconnect to XISO conversion'
+    echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
+    echo ' 11) Sega Saturn - Verified naming and BIN/CUE organisation (preview first)'
+    echo ' 12) Sega Saturn - Import root ZIPs (verified merge; retain archives)'
+    echo ' 13) Sega Dreamcast - Import staged GDI/CHD releases (preview first)'
+    echo '  0) Back to main menu'
+    echo
+    read -rp 'Platform: ' platform_choice || return 0
+    case "$platform_choice" in
+      1) run ps1_rename_all ;;
+      2) run opl_update_all ;;
+      3) run ps3_audit_rename ;;
+      4) run sega32x_rename ;;
+      5) run wii_rename ;;
+      6) run megacd_rename ;;
+      7) run dreamcast_rename ;;
+      8) run gamecube_rename ;;
+      9) run xbox_import ;;
+      10) run xbox_rename ;;
+      11) run saturn_rename ;;
+      12) run saturn_import ;;
+      13) run dreamcast_import ;;
+      0|q|Q) return 0 ;;
+      *) echo 'Invalid option.' ;;
+    esac
+    pause
+  done
+}
+
 menu() {
   local choice
   while true; do
@@ -2169,38 +2239,7 @@ menu() {
     case "$choice" in
       1) run audit; pause ;;
       2) run patch_apply; pause ;;
-      3)
-        echo '  1) PlayStation 1 - Rename all eligible BIN/CUE pairs'
-        echo '  2) PlayStation 2 - Existing confirmed rename workflow'
-        echo '  3) PlayStation 3 - Preview ISO and extracted folders, then rename'
-        echo '  4) Sega 32X - Tidy ZIP names and special-build qualifiers (preview first)'
-        echo '  5) Nintendo Wii - Correct folder titles, preserving [DISC_ID]'
-        echo '  6) Sega Mega CD - Merge BIN tracks and tidy CUE names (retain originals)'
-        echo '  7) Sega Dreamcast - Organise CHD/GDI releases (preview first)'
-        echo '  8) Nintendo GameCube - Tidy ISO filenames (preview first)'
-        echo '  9) Microsoft Xbox - Import / reconnect to XISO conversion'
-        echo ' 10) Microsoft Xbox - Canonical XISO names (preview first)'
-        echo ' 11) Sega Saturn - Verified naming and BIN/CUE organisation (preview first)'
-        echo ' 12) Sega Saturn - Import root ZIPs (verified merge; retain archives)'
-        echo ' 13) Sega Dreamcast - Import staged GDI/CHD releases (preview first)'
-        read -rp 'Platform: ' platform_choice
-        case "$platform_choice" in
-          1) run ps1_rename_all ;;
-          2) run opl_update_all ;;
-          3) run ps3_audit_rename ;;
-          4) run sega32x_rename ;;
-          5) run wii_rename ;;
-          6) run megacd_rename ;;
-          7) run dreamcast_rename ;;
-          8) run gamecube_rename ;;
-          9) run xbox_import ;;
-          10) run xbox_rename ;;
-          11) run saturn_rename ;;
-          12) run saturn_import ;;
-          13) run dreamcast_import ;;
-          *) echo 'Cancelled' ;;
-        esac
-        pause ;;
+      3) rename_menu ;;
       4) more_menu ;;
       5) run permissions_menu; pause ;;
       0|q|Q) break ;;
