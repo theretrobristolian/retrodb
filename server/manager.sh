@@ -1040,6 +1040,7 @@ run() {
     audit) title="Collection audit" ;;
     patch_apply) title="Patch PlayStation games" ;;
     xbox_import) title="Xbox / Archive import" ;;
+    xbox_import_folders) title="Xbox / Extracted folder conversion" ;;
     xbox_rename) title="Xbox / Canonical naming" ;;
     export_csv) title="Export reports" ;;
     ps1_rename_all) title="PlayStation / Rename games" ;;
@@ -1054,7 +1055,7 @@ run() {
   "$@" || result=$?
   if (( result == 0 )); then
     echo '[OK] Operation completed.'
-  elif [[ "$1" == xbox_import ]] && (( result == 10 )); then
+  elif [[ "$1" == xbox_import || "$1" == xbox_import_folders ]] && (( result == 10 )); then
     echo '[WARN] Operation completed with exceptions. Review the summary above.'
   else
     echo '[ERROR] Operation failed.' >&2
@@ -1672,18 +1673,20 @@ xbox_import_worker() (
   local root="$MOUNT/roms/microsoft/xbox"
   local rwroot="$PILOT_ROOT/roms/microsoft/xbox"
   local journal_dir="$HOME/retrodb-exports/xbox-import-journals"
-  local answer source journal rc=0
+  local answer source journal rc=0 confirm="IMPORT XBOX"
+  local -a flags=()
+  if [[ "${2:-}" == "--folders" ]]; then flags=(--folders); confirm="IMPORT XBOX FOLDERS"; fi
   # Authenticate before starting, never prompt after the conversion.
   sudo -v || return 1
   sudo() { command sudo -n "$@"; }
   mount_ready || return 1
-  sudo python3 "$HERE/xbox_import.py" preview --root "$root" || rc=$?
+  sudo python3 "$HERE/xbox_import.py" preview --root "$root" "${flags[@]}" || rc=$?
   if (( rc == 3 )); then
     echo '[INFO] No eligible renames; no writable mount or confirmation required.'
     return 0
   fi
   (( rc == 0 )) || return "$rc"
-  [[ "${1:-}" == "IMPORT XBOX" ]] || return 2
+  [[ "${1:-}" == "$confirm" ]] || return 2
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
   if mountpoint -q "$PILOT_ROOT"; then
@@ -1703,7 +1706,7 @@ xbox_import_worker() (
     trap "exit 130" INT
     trap "exit 143" TERM
     rc=0
-    python3 -u "$2" apply --root "$3" --confirm "IMPORT XBOX" || rc=$?
+    python3 -u "$2" apply --root "$3" --confirm "$5" "${@:6}" || rc=$?
     # Close the writable mount before refreshing the read-only catalogue.
     umount "$1" || { echo "[STOP] Writable mount still active." >&2; exit 1; }
     trap - EXIT
@@ -1719,7 +1722,7 @@ xbox_import_worker() (
       echo "[READY] Xbox available at /library/xbox"
     fi
     exit "$rc"
-  ' retrodb-xbox "$PILOT_ROOT" "$HERE/xbox_import.py" "$rwroot" "$MOUNT" ) || rc=$?
+  ' retrodb-xbox "$PILOT_ROOT" "$HERE/xbox_import.py" "$rwroot" "$MOUNT" "$confirm" "${flags[@]}" ) || rc=$?
   if mountpoint -q "$PILOT_ROOT"; then
     echo '[STOP] Writable mount still active; inspect before retrying.'
     return 1
@@ -1730,21 +1733,29 @@ xbox_import_worker() (
 
 # The outer console is already persistent. Never nest an importer session.
 xbox_import() {
-  local answer
+  local answer confirm="IMPORT XBOX" title="Xbox / Archive conversion"
+  local -a flags=()
+  if [[ "${1:-}" == "--folders" ]]; then
+    flags=(--folders); confirm="IMPORT XBOX FOLDERS"; title="Xbox / Extracted folder conversion"
+  fi
   if command -v tmux >/dev/null && tmux has-session -t '=retrodb-xbox-import' 2>/dev/null; then
     echo '[STOP] Previous Xbox session exists. Inspect it from SSH: tmux attach -t retrodb-xbox-import'
     return 1
   fi
   mount_ready || return 1
-  sudo python3 "$HERE/xbox_import.py" preview --root "$MOUNT/roms/microsoft/xbox" || return 1
+  sudo python3 "$HERE/xbox_import.py" preview --root "$MOUNT/roms/microsoft/xbox" "${flags[@]}" || return 1
   if mountpoint -q "$PILOT_ROOT"; then
     echo '[STOP] Writable mount already active. Check for existing workers.'
     return 1
   fi
-  prompt_read 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
-  [[ "$answer" == "IMPORT XBOX" ]] || return 0
-  operation_screen "Xbox / Archive conversion"
-  xbox_import_worker "IMPORT XBOX"
+  prompt_read "Type $confirm to convert eligible sources to XISO (originals retained in z-done): " answer
+  [[ "$answer" == "$confirm" ]] || return 0
+  operation_screen "$title"
+  xbox_import_worker "$confirm" "${flags[@]}"
+}
+
+xbox_import_folders() {
+  xbox_import --folders
 }
 
 gamecube_rename() {
@@ -2347,6 +2358,7 @@ rename_menu() {
     echo ' 11) Sega Saturn - Verified naming and BIN/CUE organisation (preview first)'
     echo ' 12) Sega Saturn - Import root ZIPs (verified merge; retain archives)'
     echo ' 13) Sega Dreamcast - Import staged GDI/CHD releases (preview first)'
+    echo ' 14) Microsoft Xbox - Convert extracted z-files folders to XISO (temporary)'
     echo '  0) Back to main menu'
     echo
     prompt_read 'Platform: ' platform_choice || return 0
@@ -2364,6 +2376,7 @@ rename_menu() {
       11) run saturn_rename ;;
       12) run saturn_import ;;
       13) run dreamcast_import ;;
+      14) run xbox_import_folders ;;
       0|q|Q) return 0 ;;
       '') continue ;;
       *) echo 'Invalid option.' ;;
@@ -2431,6 +2444,7 @@ case "${1:-menu}" in
   saturn-translations) saturn_translation_audit ;;
   xbox-rename) xbox_rename ;;
   xbox-import) xbox_import ;;
+  xbox-import-folders) xbox_import_folders ;;
   xbox-import-worker) xbox_import_worker "${2:-}" ;;
   vita-audit) vita_audit ;;
   xbox-audit) xbox_audit ;;
