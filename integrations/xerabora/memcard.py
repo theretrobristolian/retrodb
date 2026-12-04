@@ -531,7 +531,7 @@ def update_ftp():
     d = config()
     if not d.get("host"):
         return print("[STOP] Run Setup first.")
-    binaries = choose_elfs()
+    binaries, reference = choose_elfs()
     directory = Path(d.get("output_dir", str(CACHE / "output"))).expanduser()
     directory.mkdir(parents=True, exist_ok=True)
     private_backups = CACHE / "backups"
