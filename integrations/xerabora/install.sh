@@ -634,6 +634,93 @@ release_status_line() {
     echo " Upstream version: $upstream available (installed $installed; manual install)"
   fi
 }
+# Use the service's effective unit environment, not the shell's default
+# configuration or an active-profile marker that might be out of date.
+notice_config_dir() {
+  local service_user environment
+  service_user="$(systemctl show xerabora.service --property=User --value)" || return 1
+  [[ "$service_user" == "$USER_NAME" ]] || {
+    echo "[STOP] xeRAbora service is not configured for this user." >&2
+    return 1
+  }
+  environment="$(systemctl show xerabora.service --property=Environment --value)" || return 1
+  printf '%s' "$environment" | python3 -c '
+import os, shlex, sys
+env = dict(item.split("=", 1) for item in shlex.split(sys.stdin.read()) if "=" in item)
+home = env.get("HOME", sys.argv[1])
+base = env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+if not os.path.isabs(base):
+    sys.exit("Invalid service configuration directory")
+print(os.path.join(base, "xerabora"))
+' "$HOME_PATH"
+}
+
+notice_settings() {
+  local cfg file current choice desired label tmp running=0
+  cfg="$(notice_config_dir)" || return 1
+  [[ -d "$cfg" && -O "$cfg" && -w "$cfg" ]] || {
+    echo "[STOP] Service configuration directory missing or not writable: $cfg" >&2
+    return 1
+  }
+  file="$cfg/notice"
+  [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || {
+    echo "[STOP] Unexpected notice file type." >&2
+    return 1
+  }
+  current="$(cat "$file" 2>/dev/null || true)"
+  case "$current" in
+    0) label="OFF — keep unlock notifications off the TV" ;;
+    1) label="ON — show unlock notifications on the TV" ;;
+    *) label="Not explicitly configured / unknown" ;;
+  esac
+  xr_draw_header "Achievement notifications on TV"
+  printf ' Service configuration: %s\n Current saved setting: %s\n\n' "$cfg" "$label"
+  echo "  1) Keep unlocks off the TV"
+  echo "  2) Show unlocks on the TV"
+  echo "  0) Back"
+  read -rp "Choose: " choice || return 0
+  case "$choice" in
+    1) desired=0 ;;
+    2) desired=1 ;;
+    0|"") return 0 ;;
+    *) echo "Invalid choice."; return 1 ;;
+  esac
+  if [[ "$current" == "$desired" ]]; then
+    echo "[OK] Setting already saved. If changed externally, restart the service to apply it."
+    return 0
+  fi
+  if systemctl is-active --quiet xerabora.service; then
+    running=1
+    echo "Finish your current game first. Applying this setting restarts xeRAbora."
+    read -rp "Save and restart xeRAbora now? [y/N]: " choice || return 0
+    [[ "$choice" =~ ^[Yy]$ ]] || { echo "Cancelled."; return 0; }
+    sudo -v || return 1
+    # Stop first so shutdown cannot overwrite the newly saved preference.
+    sudo systemctl stop xerabora.service || return 1
+  fi
+  tmp="$(mktemp "$cfg/.notice.XXXXXX")" || {
+    (( running == 0 )) || sudo systemctl start xerabora.service
+    return 1
+  }
+  if ! (printf '%s\n' "$desired" > "$tmp" && chmod 600 "$tmp" && mv -fT "$tmp" "$file"); then
+    rm -f "$tmp"
+    (( running == 0 )) || sudo systemctl start xerabora.service
+    echo "[ERROR] Could not save the setting." >&2
+    return 1
+  fi
+  echo "[OK] Saved notice=$desired for the configured service profile."
+  if (( running )); then
+    if sudo systemctl start xerabora.service && verify_running_service; then
+      echo "[OK] xeRAbora restarted successfully."
+    else
+      echo "[ERROR] Setting saved, but service failed to start. Check service logs." >&2
+      return 1
+    fi
+  else
+    echo "[INFO] Service was stopped; preference will apply on next start."
+  fi
+}
+
 advanced_menu() {
   local choice
   while true; do
@@ -699,6 +786,7 @@ menu() {
     echo "  6) Update RetroDB manager scripts (no service restart)"
     echo "  7) Advanced options"
     echo "  8) Manage PS2 memory cards / OPL-RA updates"
+    echo "  9) Achievement notifications on TV"
     echo "  0) Exit"
     echo
     xr_draw_footer
@@ -712,6 +800,7 @@ menu() {
       6) safe_source_update; xr_pause ;;
       7) advanced_menu ;;
       8) python3 "$SCRIPT_DIR/memcard.py" menu; xr_pause ;;
+      9) notice_settings || true; xr_pause ;;
       0|q|Q) break ;; *) echo "Invalid choice"; xr_pause ;;
     esac
   done
@@ -732,10 +821,11 @@ case "${1:-menu}" in
   uninstall) uninstall_client ;;
   web-ui) web_ui_settings ;;
   startup) configure_service_startup ;;
+  notice) notice_settings ;;
   elf|download-elf) show_elf_download ;;
   rollback) bash "$SCRIPT_DIR/rollback.sh" ;;
   memcard) python3 "$SCRIPT_DIR/memcard.py" menu ;;
   memcard-setup) python3 "$SCRIPT_DIR/memcard.py" setup ;;
   start|stop|restart) sudo systemctl "$1" xerabora.service ;;
-  *) echo "Usage: bash install.sh [menu|prerequisites|install|check|update|api-key|test-api|login|doctor|status|logs|follow-log|uninstall|web-ui|startup|elf|download-elf|start|stop|restart]"; exit 2 ;;
+  *) echo "Usage: bash install.sh [menu|prerequisites|install|check|update|api-key|test-api|login|doctor|status|logs|follow-log|uninstall|web-ui|startup|notice|elf|download-elf|start|stop|restart]"; exit 2 ;;
 esac
