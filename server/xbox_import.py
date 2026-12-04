@@ -211,6 +211,21 @@ def candidates(root):
     return sorted(p for p in root.iterdir() if p.is_file() and not p.is_symlink()
                   and p.suffix.lower() in ARCHIVES and not p.name.startswith("."))
 
+def folder_candidates(root):
+    base = root / "z-files"
+    if not base.is_dir() or base.is_symlink():
+        raise ValueError("Xbox z-files staging directory unavailable or unsafe")
+    sources = []
+    for directory, dirs, files in os.walk(base, followlinks=False):
+        here = Path(directory)
+        dirs[:] = sorted(d for d in dirs if not (here / d).is_symlink())
+        if here != base and any(n.casefold() == "default.xbe" for n in files):
+            sources.append(here)
+            # A nested default.xbe may be an updater, demo or secondary executable.
+            # Preserve the entire game tree rather than importing its children.
+            dirs[:] = []
+    return sorted(sources)
+
 def game_root(folder):
     matches = [p.parent for p in folder.rglob("*") if p.name.lower() == "default.xbe" and p.is_file()]
     if len(matches) != 1:
@@ -249,7 +264,7 @@ def manifest(root, stage=lambda *a, **kw: None, label="Hashing files"):
 
 def title_name(source):
     # Preserve known region tags, never invent a region from an archive name.
-    name = re.sub(r"\s*\[(?:!|ISO)\]", "", source.stem, flags=re.I).strip()
+    name = re.sub(r"\s*\[(?:!|ISO)\]", "", source.name if source.is_dir() else source.stem, flags=re.I).strip()
     if not name or name in {".", ".."}:
         raise ValueError("Invalid title")
     return name + ".iso"
@@ -330,88 +345,133 @@ def process(root, source, seven, xiso, progress=None):
         done = archive_dir(root, "z-done") / source.name
         if target.exists() or done.exists():
             raise FileExistsError("Output or archived source already exists")
-        # Keep executable bytes unchanged for this first verified importer.
-        # Updater removal requires known hashes; never delete by basename alone.
-        expected = manifest(game, stage, "Hashing source game")
-        image = work / "game.iso"
-        size = sum(p.stat().st_size for p in game.rglob("*") if p.is_file())
-        require_space(work, size + 64 * 1024**2)
-        stage("Creating XISO (estimated)")
-        print("[RUN] Creating XISO", flush=True)
-        run(xiso, "-q", "-m", "-c", game, image, stage=stage, label="Creating XISO (estimated)", output=image, expected=size)
-        # The manifest is retained in memory; discard only our temporary extraction.
+        return build_publish(root, source, game, work, extracted, before, target, done, xiso, stage)
+
+def process_folder(root, source, xiso, progress=None):
+    stage = progress.show if progress else lambda *args, **kwargs: None
+    stage("Preflight")
+    if source.is_symlink() or not source.is_dir():
+        raise ValueError("Unsafe game directory")
+    if not any(p.name.casefold() == "default.xbe" and p.is_file() and not p.is_symlink() for p in source.iterdir()):
+        raise ValueError("Missing root default.xbe")
+    target = root / title_name(source)
+    done = archive_dir(root, "z-done") / source.name
+    for dest in (target, done):
+        if any(p.name.casefold() == dest.name.casefold() for p in dest.parent.iterdir()):
+            raise FileExistsError(f"Destination already exists: {dest}")
+    # Validate entries before invoking the image builder.
+    size = 0
+    for p in source.rglob("*"):
+        if p.is_symlink() or not (p.is_file() or p.is_dir()):
+            raise ValueError(f"Unsupported filesystem entry: {p}")
+        if p.is_file():
+            size += p.stat().st_size
+    overhead = max(64 * 1024**2, size // 20)
+    require_space(WORKSPACE, 2 * (size + overhead))
+    require_space(root, size + overhead)
+    with tempfile.TemporaryDirectory(prefix="retrodb-xbox-", dir=WORKSPACE) as work:
+        return build_publish(root, source, source, Path(work), None, None, target, done, xiso, stage, folder_mode=True)
+
+def build_publish(root, source, game, work, extracted, before, target, done, xiso, stage, folder_mode=False):
+    # Keep executable bytes unchanged for this first verified importer.
+    # Updater removal requires known hashes; never delete by basename alone.
+    expected = manifest(game, stage, "Hashing source game")
+    image = work / "game.iso"
+    size = sum(p.stat().st_size for p in game.rglob("*") if p.is_file())
+    require_space(work, size + 64 * 1024**2)
+    stage("Creating XISO (estimated)")
+    print("[RUN] Creating XISO", flush=True)
+    run(xiso, "-q", "-m", "-c", game, image, stage=stage, label="Creating XISO (estimated)", output=image, expected=size)
+    # The manifest is retained in memory; discard only our temporary extraction.
+    if extracted is not None:
         shutil.rmtree(extracted)
-        require_space(work, size + 64 * 1024**2)
-        stage("Extracting XISO for verification (estimated)")
-        print("[RUN] Verifying XISO", flush=True)
-        verify = work / "verify"
-        verify.mkdir()
-        run(xiso, "-q", "-x", "-d", verify, image, stage=stage, label="Extracting XISO for verification (estimated)", output=verify, expected=size)
-        actual = manifest(game_root(verify), stage, "Hashing round-trip files")
-        if expected != actual:
-            raise ValueError("XISO round-trip verification failed")
-        shutil.rmtree(verify)
-        print("[OK] Round-trip verification passed", flush=True)
-        if (source.stat().st_size, source.stat().st_mtime_ns) != (before.st_size, before.st_mtime_ns):
-            raise ValueError("Source changed during import")
-        require_space(root, image.stat().st_size)
-        stage("Publishing")
-        print("[RUN] Publishing verified XISO to RetroNAS", flush=True)
-        with tempfile.NamedTemporaryFile(dir=root, prefix=".xbox-", suffix=".partial", delete=False) as out:
-            staged = Path(out.name)
-            try:
-                with image.open("rb") as f:
-                    copied = 0
-                    total = image.stat().st_size
-                    while chunk := f.read(4 * 1024**2):
-                        out.write(chunk)
-                        copied += len(chunk)
-                        stage("Publishing", copied / max(1, total), force=False, bytes_done=copied)
-                    stage("Flushing NAS copy")
-                out.flush()
-                os.fsync(out.fileno())
-            except BaseException:
-                staged.unlink(missing_ok=True)
-                raise
+    require_space(work, size + 64 * 1024**2)
+    stage("Extracting XISO for verification (estimated)")
+    print("[RUN] Verifying XISO", flush=True)
+    verify = work / "verify"
+    verify.mkdir()
+    run(xiso, "-q", "-x", "-d", verify, image, stage=stage, label="Extracting XISO for verification (estimated)", output=verify, expected=size)
+    # extract-xiso may wrap the extracted tree in an image-named directory.
+    if folder_mode:
+        roots = [p for p in verify.iterdir()]
+        if any(p.name.casefold() == "default.xbe" and p.is_file() for p in roots):
+            verify_game = verify
+        elif len(roots) == 1 and roots[0].is_dir() and any(
+                p.name.casefold() == "default.xbe" and p.is_file() for p in roots[0].iterdir()):
+            verify_game = roots[0]
+        else:
+            raise ValueError("Cannot identify verified XISO root")
+    else:
+        verify_game = game_root(verify)
+    actual = manifest(verify_game, stage, "Hashing round-trip files")
+    if expected != actual:
+        raise ValueError("XISO round-trip verification failed")
+    shutil.rmtree(verify)
+    print("[OK] Round-trip verification passed", flush=True)
+    if not folder_mode and (source.stat().st_size, source.stat().st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+        raise ValueError("Source changed during import")
+    require_space(root, image.stat().st_size)
+    stage("Publishing")
+    print("[RUN] Publishing verified XISO to RetroNAS", flush=True)
+    with tempfile.NamedTemporaryFile(dir=root, prefix=".xbox-", suffix=".partial", delete=False) as out:
+        staged = Path(out.name)
         try:
-            with image.open("rb") as a, staged.open("rb") as b:
+            with image.open("rb") as f:
+                copied = 0
                 total = image.stat().st_size
-                stage("Verifying local XISO", 0, bytes_done=0)
-                local_hash, _ = hash_stream(a, stage, "Verifying local XISO", total)
-                stage("Verifying NAS copy", 0, bytes_done=0)
-                nas_hash, _ = hash_stream(b, stage, "Verifying NAS copy", total)
-                if local_hash != nas_hash:
-                    raise ValueError("NAS copy verification failed")
-            stage("Publishing verified filename")
-            move_new(staged, target)
-            move_new(source, done)
-        finally:
+                while chunk := f.read(4 * 1024**2):
+                    out.write(chunk)
+                    copied += len(chunk)
+                    stage("Publishing", copied / max(1, total), force=False, bytes_done=copied)
+                stage("Flushing NAS copy")
+            out.flush()
+            os.fsync(out.fileno())
+        except BaseException:
             staged.unlink(missing_ok=True)
-        print("DONE", target.name, "source retained:", done.name)
-        return True
+            raise
+    try:
+        with image.open("rb") as a, staged.open("rb") as b:
+            total = image.stat().st_size
+            stage("Verifying local XISO", 0, bytes_done=0)
+            local_hash, _ = hash_stream(a, stage, "Verifying local XISO", total)
+            stage("Verifying NAS copy", 0, bytes_done=0)
+            nas_hash, _ = hash_stream(b, stage, "Verifying NAS copy", total)
+            if local_hash != nas_hash:
+                raise ValueError("NAS copy verification failed")
+        if folder_mode and manifest(source, stage, "Rechecking original folder") != expected:
+            raise ValueError("Original game folder changed during import")
+        stage("Publishing verified filename")
+        move_new(staged, target)
+        move_new(source, done)
+    finally:
+        staged.unlink(missing_ok=True)
+    print("DONE", target.name, "source retained:", done.name)
+    return True
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("operation", choices=("preview", "apply"))
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--confirm")
+    p.add_argument("--folders", action="store_true", help="Convert extracted games recursively under z-files")
     p.add_argument("--verbose", action="store_true", help="List every proposed archive in preview")
     p.add_argument("--limit", type=int, default=None, help="Optional maximum number of archives")
     a = p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Xbox root unavailable")
-    sources = candidates(a.root)
+    sources = folder_candidates(a.root) if a.folders else candidates(a.root)
+    kind = "game folders" if a.folders else "archives"
     if a.operation == "preview":
-        if a.verbose:
+        if a.verbose or a.folders:
             for source in sources:
-                print("PROPOSED", source.name, "->", title_name(source))
-        print(f"[SUMMARY] {len(sources)} eligible archives")
+                print("PROPOSED", source.relative_to(a.root), "->", title_name(source))
+        print(f"[SUMMARY] {len(sources)} eligible {kind}")
         return
-    if a.confirm != "IMPORT XBOX" or (a.limit is not None and a.limit < 1):
+    if a.confirm != ("IMPORT XBOX FOLDERS" if a.folders else "IMPORT XBOX") or (a.limit is not None and a.limit < 1):
         p.error("Explicit confirmation and positive limit required")
     seven = shutil.which("7zz") or shutil.which("7z")
     xiso = shutil.which("extract-xiso")
-    if not seven or not xiso:
+    if (not a.folders and not seven) or not xiso:
         p.error("Install 7z/7zz and extract-xiso first")
     for name in ("z-done", "z-error"):
         archive_dir(a.root, name)
@@ -433,7 +493,7 @@ def main():
             stop = False
             try:
                 with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
-                    if process(a.root, source, seven, xiso, progress):
+                    if (process_folder(a.root, source, xiso, progress) if a.folders else process(a.root, source, seven, xiso, progress)):
                         done += 1
                     else:
                         errors += 1
@@ -462,11 +522,11 @@ def main():
                     progress.stage = ""
             if stop:
                 break
-        progress.finish(f"[INFO] Processed {progress.completed}/{len(selected)} archives")
+        progress.finish(f"[INFO] Processed {progress.completed}/{len(selected)} {kind}")
     print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Skipped (local space): {skipped} | Not attempted: {len(selected)-attempted}')
     for name in skipped_names:
         print('[DEFERRED]', name)
-    if errors or review or skipped:
+    if errors or review or skipped or attempted < len(selected):
         raise SystemExit(10)  # Batch completed with exceptions; not a fatal worker error.
 
 if __name__ == "__main__":
