@@ -130,7 +130,92 @@ ART
   printf ' %-12s %-13s %-12s %s\n' 'xeRAbora:' "$(state xerabora.service)" 'Web UI:' "$(web http://retrodb.it.gattaca.house:18280/)"
   echo '----------------------------------------------------------------'
 }
-pause() { read -rp 'Press Enter to return...' ignored || true; }
+# Interactive prompts share a single input filter. Machine-readable reads
+# and native password prompts are intentionally untouched.
+prompt_read() {
+  local prompt_text="$1" output_var="$2" entered
+  if [[ ! -t 0 || ! -t 1 || "${TERM:-dumb}" == dumb ]]; then
+    read -rp "$prompt_text" "$output_var"
+    return $?
+  fi
+  entered="$(python3 - "$prompt_text" <<'PYPROMPT'
+import os
+import select
+import sys
+import termios
+import tty
+
+with open("/dev/tty", "r+b", buffering=0) as terminal:
+    fd = terminal.fileno()
+    saved = termios.tcgetattr(fd)
+    data = bytearray()
+    def emit(value):
+        terminal.write(value)
+    def discard_escape():
+        # CSI (arrows, mouse reports, bracketed paste markers) and SS3.
+        if not select.select([fd], [], [], 0.08)[0]:
+            return
+        prefix = os.read(fd, 1)
+        if prefix not in (b"[", b"O"):
+            return
+        for _ in range(128):
+            if not select.select([fd], [], [], 0.08)[0]:
+                return
+            char = os.read(fd, 1)
+            if not char:
+                return
+            if b"\x40" <= char <= b"\x7e":
+                # Legacy X10 mouse reports contain three extra bytes.
+                if prefix == b"[" and char == b"M":
+                    for _ in range(3):
+                        if select.select([fd], [], [], 0.08)[0]:
+                            os.read(fd, 1)
+                return
+    try:
+        tty.setcbreak(fd, termios.TCSANOW)
+        emit(b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l")
+        emit(sys.argv[1].encode())
+        while True:
+            char = os.read(fd, 1)
+            if char in (b"\r", b"\n"):
+                emit(b"\r\n")
+                break
+            if char == b"\x1b":
+                discard_escape()
+                continue
+            if char == b"\x04" or not char:
+                if not data:
+                    sys.exit(1)
+                emit(b"\r\n")
+                break
+            if char in (b"\x7f", b"\x08"):
+                if data:
+                    while data and data[-1] & 0xc0 == 0x80:
+                        data.pop()
+                    if data:
+                        data.pop()
+                    # Redraw to avoid splitting UTF-8 characters.
+                    emit(b"\r\x1b[2K" + sys.argv[1].encode() + data)
+                continue
+            if char == b"\x15":
+                data.clear()
+                emit(b"\r\x1b[2K" + sys.argv[1].encode())
+                continue
+            if char[0] >= 32 and len(data) < 8192:
+                data.extend(char)
+                emit(char)
+    except KeyboardInterrupt:
+        emit(b"\r\n")
+        sys.exit(130)
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+    sys.stdout.buffer.write(data)
+PYPROMPT
+)" || return $?
+  printf -v "$output_var" '%s' "$entered"
+}
+
+pause() { prompt_read 'Press Enter to return...' ignored || true; }
 # Resolve the actual CIFS filesystem, never the enclosing systemd automount.
 # --target without -t cifs can return both systemd-1 and //server/share.
 retronas_cifs_source() {
@@ -152,7 +237,7 @@ retronas_cifs_source() {
 
 mount_ready() {
   mountpoint -q "$MOUNT" && return 0
-  read -rp 'RetroNAS unmounted. Mount it now? [y/n] (default: no) ' ans
+  prompt_read 'RetroNAS unmounted. Mount it now? [y/n] (default: no) ' ans
   [[ "$ans" =~ ^[Yy]$ ]] || return 1
   sudo bash "$HERE/retronas.sh" mount && mountpoint -q "$MOUNT"
 }
@@ -551,7 +636,7 @@ for game_id, variants in sorted(ready.items(), key=lambda x: int(x[0])):
 if not ready:
     print('  None ready. Review patch-download.json and patch-prepare.json.')
 PYREADY
-  read -rp 'Enter ONE RA game ID to patch (Enter cancels): ' game_id
+  prompt_read 'Enter ONE RA game ID to patch (Enter cancels): ' game_id
   [[ "$game_id" =~ ^[0-9]{1,8}$ ]] || { echo 'Cancelled / invalid RA ID.'; return 0; }
   sudo python3 - "$game_id" <<'PYCHECK' || { echo '[STOP] No checksum-verified source for that RA game ID.'; return 1; }
 import json, sys
@@ -581,7 +666,7 @@ PYEXIST
     echo '[OK] Existing verified local BIN/CUE available; skipping unnecessary patch repeat.'
   else
     echo 'Patch selected game locally; RetroNAS stays read-only until deployment confirmation.'
-    read -rp "Type PATCH-$game_id to confirm local patch: " confirm
+    prompt_read "Type PATCH-$game_id to confirm local patch: " confirm
     [[ "$confirm" == "PATCH-$game_id" ]] || { echo 'Cancelled.'; return 0; }
     step "2/2" "Apply selected patch and verify its RA hash" sudo bash "$HERE/retronas.sh" patch-apply --game-id "$game_id" || return 1
   fi
@@ -610,7 +695,7 @@ deploy_ps1_patch() {
   mount_ready || return 1
   game_id="${1:-}"
   if [[ -z "$game_id" ]]; then
-    read -rp 'Enter the single PS1 RA game ID to deploy (e.g. 10907): ' game_id
+    prompt_read 'Enter the single PS1 RA game ID to deploy (e.g. 10907): ' game_id
   fi
   [[ "$game_id" =~ ^[0-9]{1,8}$ ]] || { echo 'Cancelled.'; return 0; }
   if ! sudo python3 - "$game_id" <<'PYPATCH'
@@ -626,7 +711,7 @@ PYPATCH
   fi
   echo 'This PS1 deployment retains original BIN and CUE as OLD_ backups and replaces the active pair.'
   echo 'Patch must already be locally RA-verified. Existing OLD_ files are never overwritten.'
-  read -rp "Type DEPLOY-$game_id to confirm NAS changes: " answer
+  prompt_read "Type DEPLOY-$game_id to confirm NAS changes: " answer
   [[ "$answer" == "DEPLOY-$game_id" ]] || { echo 'Cancelled.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   [[ "$source" == //* ]] || { echo "[STOP] Invalid CIFS source: $source"; return 1; }
@@ -726,7 +811,7 @@ PYCOUNT
     return 0
   fi
   echo '[BULK] Eligible PS1 renames, reviewed RA collisions and verified serial-less Calamity titles will be applied.'
-  read -rp 'Type RENAME ALL to rename eligible pairs: ' answer
+  prompt_read 'Type RENAME ALL to rename eligible pairs: ' answer
   [[ "$answer" == "RENAME ALL" ]] || { echo 'Cancelled'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   [[ "$source" == //* ]] || { echo "Unexpected CIFS source: $source"; return 1; }
@@ -842,7 +927,7 @@ PYJOURNAL
   fi
   echo 'All PROPOSED titles, including case-only changes, are eligible. REVIEW/COLLISION entries are skipped.'
   echo 'Original filenames are recorded in a NEW rollback manifest before any rename.'
-  read -rp 'Type RENAME ALL to proceed (anything else cancels): ' answer
+  prompt_read 'Type RENAME ALL to proceed (anything else cancels): ' answer
   [[ "$answer" == "RENAME ALL" ]] || { echo 'Cancelled'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   [[ "$source" == //* ]] || { echo "Unexpected CIFS source: $source"; return 1; }
@@ -879,7 +964,7 @@ if not ready_count:
 else:
     print(f'  {ready_count} checksum-verified sources ready.')
 PYREADY
-  read -rp 'Enter the RA game ID to test (Enter cancels): ' game_id
+  prompt_read 'Enter the RA game ID to test (Enter cancels): ' game_id
   [[ "$game_id" =~ ^[0-9]{1,8}$ ]] || { echo 'Cancelled / invalid ID.'; return 0; }
   mkdir -p -m 0700 "$OPL_JOURNAL_DIR" || return 1
   journal="$OPL_JOURNAL_DIR/patch-$(date -u +%Y%m%dT%H%M%SZ)-$game_id-$BASHPID-$RANDOM.json"
@@ -891,7 +976,7 @@ PYREADY
   echo 'Next: copy current ISO to OLD_<filename>, verify its SHA256,'
   echo 'copy the patched ISO to a temporary file, verify its RA hash,'
   echo 'and atomically replace the original filename. OLD_ is NEVER deleted.'
-  read -rp "Type PATCH-$game_id to proceed, or Enter to cancel: " confirm
+  prompt_read "Type PATCH-$game_id to proceed, or Enter to cancel: " confirm
   [[ "$confirm" == "PATCH-$game_id" ]] || { echo 'Cancelled: dry-run journal retained.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   [[ "$source" == //* ]] || { echo "Unexpected CIFS source: $source"; return 1; }
@@ -930,13 +1015,13 @@ opl_recover() {
   mkdir -p -m 0700 "$OPL_JOURNAL_DIR" || return 1
   echo 'Available bulk rename journals:'
   find "$OPL_JOURNAL_DIR" -maxdepth 1 -type f -name 'opl-rename-*.json' -printf '%f\n' | sort
-  read -rp 'Enter the exact journal filename: ' selected
+  prompt_read 'Enter the exact journal filename: ' selected
   [[ "$selected" =~ ^opl-rename-[A-Za-z0-9T-]+\.json$ ]] || { echo 'Invalid journal filename'; return 1; }
   local journal="$OPL_JOURNAL_DIR/$selected"
   [[ -f "$journal" ]] || { echo 'Journal not found.'; return 1; }
   echo 'Inspecting filesystem via the read-only mount (elevated read permissions):'
   sudo python3 "$HERE/opl_pilot.py" status --csv "$PILOT_CSV" --root "$MOUNT" --journal "$journal" || return 1
-  read -rp 'Type RESUME to finish pending renames, or press Enter to cancel: ' answer
+  prompt_read 'Type RESUME to finish pending renames, or press Enter to cancel: ' answer
   [[ "$answer" == RESUME ]] || return 0
   source="$(retronas_cifs_source)" || return 1
   [[ "$source" == //* ]] || return 1
@@ -1020,7 +1105,7 @@ retronas_menu() {
     echo '  0) Back'
     echo
     echo '----------------------------------------------------------------'
-    read -rp 'Choose an option: ' choice || return 0
+    prompt_read 'Choose an option: ' choice || return 0
     case "$choice" in
       1) operation_screen "RetroNAS / Refresh mount"; sudo bash "$HERE/retronas.sh" mount; pause ;;
       2) operation_screen "RetroNAS / Mount error log"; sudo journalctl -u "$(systemd-escape --path --suffix=mount "$MOUNT")" -n 70 --no-pager; pause ;;
@@ -1028,13 +1113,14 @@ retronas_menu() {
         operation_screen 'RetroNAS / Connection settings'
         echo ' This replaces the mount settings and saved SMB login.'
         echo ' It restarts the RetroNAS mount; do not run during an audit.'
-        read -rp 'Continue? [y/n] (default: no) ' confirm
+        prompt_read 'Continue? [y/n] (default: no) ' confirm
         if [[ "$confirm" =~ ^[Yy]$ ]]; then
           sudo bash "$HERE/configure-retronas.sh"
         fi
         pause ;;
       4) operation_screen "RetroNAS / Startup configuration"; sudo bash "$HERE/enable-retronas-automount.sh"; pause ;;
       0|q|Q) return 0 ;;
+      '') continue ;;
       *) echo 'Invalid option.'; pause ;;
     esac
   done
@@ -1046,7 +1132,7 @@ online_import_menu() {
   echo '  1) Fetch public community sheet now'
   echo '  2) Import an existing CSV file on this VM'
   echo '  0) Cancel'
-  read -rp 'Choose: ' choice
+  prompt_read 'Choose: ' choice
   case "$choice" in
     1)
       source="$(mktemp)"
@@ -1057,7 +1143,7 @@ online_import_menu() {
       fi
       ;;
     2)
-      read -rp 'CSV path on this VM: ' source
+      prompt_read 'CSV path on this VM: ' source
       [[ -r "$source" && -f "$source" ]] || { echo '[ERROR] Cannot read CSV.'; return 1; }
       ;;
     0|'') return 0 ;;
@@ -1111,7 +1197,7 @@ sega32x_rename() {
     --root "$root" --ra-catalogue "$catalogue" \
     --ra-hashes-dir "$hashes" || return 1
   echo
-  read -rp 'Type RENAME 32X to apply eligible ZIP-only renames (Enter cancels): ' answer
+  prompt_read 'Type RENAME 32X to apply eligible ZIP-only renames (Enter cancels): ' answer
   [[ "$answer" == "RENAME 32X" ]] || { echo 'Cancelled; no changes made.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1300,7 +1386,7 @@ wii_rename() {
   sudo python3 "$HERE/wii_rename.py" preview --root "$root" "${extra[@]}" || return 1
   sudo python3 "$HERE/wii_iso_import.py" preview --root "$root" "${extra[@]}" || return 1
   echo
-  read -rp 'Type RENAME WII to apply eligible folder renames AND ISO imports (Enter cancels): ' answer
+  prompt_read 'Type RENAME WII to apply eligible folder renames AND ISO imports (Enter cancels): ' answer
   [[ "$answer" == "RENAME WII" ]] || { echo 'Cancelled; nothing changed.'; return 0; }
 
   source="$(retronas_cifs_source)" || return 1
@@ -1443,7 +1529,7 @@ dreamcast_rename() {
     return 0
   fi
   (( rc == 0 )) || return "$rc"
-  read -rp 'Type RENAME DREAMCAST to organise eligible CHD/GDI releases (no deletion or overwrite): ' answer
+  prompt_read 'Type RENAME DREAMCAST to organise eligible CHD/GDI releases (no deletion or overwrite): ' answer
   [[ "$answer" == "RENAME DREAMCAST" ]] || { echo 'Cancelled; no changes made.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1487,7 +1573,7 @@ dreamcast_import() {
   sudo rm -f "$metadata_scan"
   sudo rmdir "$metadata_dir"
   sudo python3 "$HERE/dreamcast_import.py" --incoming "$incoming" --active "$root" || return 1
-  read -rp 'Type IMPORT DREAMCAST to import eligible staged CHD/GDI releases (no deletion or overwrite): ' answer
+  prompt_read 'Type IMPORT DREAMCAST to import eligible staged CHD/GDI releases (no deletion or overwrite): ' answer
   [[ "$answer" == "IMPORT DREAMCAST" ]] || { echo 'Cancelled; no changes made.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1567,7 +1653,7 @@ xbox_rename() {
   mount_ready || return 1
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
     -m retrodb.xbox_rename preview --root "$root" || return 1
-  read -rp 'Type RENAME XBOX to apply proposed XISO names (no overwrite): ' answer
+  prompt_read 'Type RENAME XBOX to apply proposed XISO names (no overwrite): ' answer
   [[ "$answer" == "RENAME XBOX" ]] || return 0
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1655,7 +1741,7 @@ xbox_import() {
     echo '[STOP] Writable mount already active. Check for existing workers.'
     return 1
   fi
-  read -rp 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
+  prompt_read 'Type IMPORT XBOX to convert all eligible archives to XISO (original retained): ' answer
   [[ "$answer" == "IMPORT XBOX" ]] || return 0
   operation_screen "Xbox / Archive conversion"
   xbox_import_worker "IMPORT XBOX"
@@ -1673,7 +1759,7 @@ gamecube_rename() {
     return 0
   fi
   (( rc == 0 )) || return "$rc"
-  read -rp 'Type RENAME GAMECUBE to organise eligible ISO releases (no deletion or overwrite): ' answer
+  prompt_read 'Type RENAME GAMECUBE to organise eligible ISO releases (no deletion or overwrite): ' answer
   [[ "$answer" == "RENAME GAMECUBE" ]] || { echo 'Cancelled; no changes made.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1739,7 +1825,7 @@ staging_migrate() (
   mount_ready || return 1
   sudo python3 "$HERE/staging_migrate.py" --roms "$MOUNT/roms" || return 1
   [[ "$mode" == "--apply" ]] || return 0
-  read -rp 'Type MOVE STAGING to relocate marked archives: ' answer
+  prompt_read 'Type MOVE STAGING to relocate marked archives: ' answer
   [[ "$answer" == "MOVE STAGING" ]] || return 0
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1790,7 +1876,7 @@ arcade_promote() (
   mount_ready || return 1
   sudo python3 "$HERE/arcade_promote.py" --root "$MOUNT/roms/sega/$system" --dat "$dat" --archive-legacy || return 1
   [[ "$mode" == "--apply" ]] || return 0
-  read -rp 'Type PROMOTE ARCADE to publish verified sets and archive all other root ZIPs: ' answer
+  prompt_read 'Type PROMOTE ARCADE to publish verified sets and archive all other root ZIPs: ' answer
   [[ "$answer" == "PROMOTE ARCADE" ]] || return 0
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1832,7 +1918,7 @@ arcade_rebuild() (
     fi
   done
   if [[ "$mode" == "--apply" ]]; then
-    read -rp "Type BUILD ARCADE to create a separate verified collection: " answer
+    prompt_read "Type BUILD ARCADE to create a separate verified collection: " answer
     [[ "$answer" == "BUILD ARCADE" ]] || return 0
     source="$(retronas_cifs_source)" || return 1
     sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1938,7 +2024,7 @@ saturn_import() (
   saturn_catalogue || return 1
   sudo test -s "$dat" || { echo "[STOP] Saturn Redump DAT required."; return 1; }
   sudo python3 "$HERE/saturn_import.py" --root "$root" --redump-dat "$dat" --ra-catalogue "$catalogue" || return 1
-  read -rp 'Type IMPORT SATURN to verify and import root ZIPs (original ZIPs retained): ' answer
+  prompt_read 'Type IMPORT SATURN to verify and import root ZIPs (original ZIPs retained): ' answer
   [[ "$answer" == "IMPORT SATURN" ]] || return 0
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -1971,7 +2057,7 @@ saturn_rename() {
     echo "[OK] No eligible rename candidates."
     return 0
   fi
-  read -rp 'Type RENAME SATURN to flatten and merge verified discs (originals retained): ' answer
+  prompt_read 'Type RENAME SATURN to flatten and merge verified discs (originals retained): ' answer
   [[ "$answer" == "RENAME SATURN" ]] || { sudo rm -f "$plan"; return 0; }
   source="$(retronas_cifs_source)" || { sudo rm -f "$plan"; return 1; }
   sudo install -d -m 0700 "$PILOT_ROOT" || { sudo rm -f "$plan"; return 1; }
@@ -2009,7 +2095,7 @@ megacd_rename() {
   local answer source journal rc=0
   mount_ready || return 1
   sudo python3 "$HERE/megacd_rename.py" preview --root "$root" || return 1
-  read -rp 'Type RENAME MEGACD to merge eligible discs and retain original OLD_ folders: ' answer
+  prompt_read 'Type RENAME MEGACD to merge eligible discs and retain original OLD_ folders: ' answer
   [[ "$answer" == "RENAME MEGACD" ]] || { echo 'Cancelled; no changes made.'; return 0; }
   source="$(retronas_cifs_source)" || return 1
   sudo install -d -m 0700 "$PILOT_ROOT" || return 1
@@ -2072,7 +2158,7 @@ more_menu() {
     echo
     echo '  0) Back to main menu'
     echo '----------------------------------------------------------------'
-    read -rp 'Choose an option: ' choice || return 0
+    prompt_read 'Choose an option: ' choice || return 0
     case "$choice" in
       1) run export_csv; pause ;;
       2) run patch_download; pause ;;
@@ -2085,6 +2171,7 @@ more_menu() {
       9) run online_import_menu; pause ;;
      10) run xlink_import_menu; pause ;;
       0|q|Q) return 0 ;;
+      '') continue ;;
       *) echo 'Invalid option.'; pause ;;
     esac
   done
@@ -2145,7 +2232,7 @@ PYPS3COUNT
   }
   printf '\n[SUMMARY] PS3 ISO/sidecar groups: %s | extracted folders: %s\n' "$iso_count" "$folder_count"
   local dedup_answer dedup_report="$HOME/retrodb-exports/RetroDB-PS3-Dedup.csv"
-  read -rp 'Run read-only extracted-vs-ISO file/hash comparison? [y/N]: ' dedup_answer
+  prompt_read 'Run read-only extracted-vs-ISO file/hash comparison? [y/N]: ' dedup_answer
   if [[ "$dedup_answer" =~ ^[Yy]$ ]]; then
     echo '[CHECK] Comparing internal ISO files against extracted copies; no files will be changed.'
     sudo python3 "$HERE/ps3_dedup.py" --iso-root "$root" --games-root "$games_root" --output "$dedup_report" || return 1
@@ -2176,10 +2263,10 @@ PYPS3DELETE
     if [[ -n "$candidate_list" ]]; then
       echo '[VERIFIED] Extracted folders fully matching their ISOs (except PS3UPDAT.PUP):'
       printf '%s\n' "$candidate_list"
-      read -rp 'Remove these verified redundant extracted folders? [y/N]: ' delete_answer
+      prompt_read 'Remove these verified redundant extracted folders? [y/N]: ' delete_answer
       if [[ "$delete_answer" =~ ^[Yy]$ ]]; then
         echo '[WARNING] This permanently removes the listed extracted folders, not their ISOs.'
-        read -rp 'Type DELETE VERIFIED to confirm permanent removal: ' delete_answer
+        prompt_read 'Type DELETE VERIFIED to confirm permanent removal: ' delete_answer
         if [[ "$delete_answer" == "DELETE VERIFIED" ]]; then
           local delete_source delete_result=0
           delete_source="$(retronas_cifs_source)" || return 1
@@ -2201,7 +2288,7 @@ PYPS3DELETE
     echo '[OK] All eligible PS3 names are already correct.'
     return 0
   fi
-  read -rp 'Type RENAME ALL to apply both sets of eligible PS3 renames (Enter cancels): ' answer
+  prompt_read 'Type RENAME ALL to apply both sets of eligible PS3 renames (Enter cancels): ' answer
   [[ "$answer" == "RENAME ALL" ]] || { echo 'Cancelled; preview only.'; return 0; }
 
   source="$(retronas_cifs_source)" || return 1
@@ -2262,7 +2349,7 @@ rename_menu() {
     echo ' 13) Sega Dreamcast - Import staged GDI/CHD releases (preview first)'
     echo '  0) Back to main menu'
     echo
-    read -rp 'Platform: ' platform_choice || return 0
+    prompt_read 'Platform: ' platform_choice || return 0
     case "$platform_choice" in
       1) run ps1_rename_all ;;
       2) run opl_update_all ;;
@@ -2278,6 +2365,7 @@ rename_menu() {
       12) run saturn_import ;;
       13) run dreamcast_import ;;
       0|q|Q) return 0 ;;
+      '') continue ;;
       *) echo 'Invalid option.' ;;
     esac
     pause
@@ -2303,7 +2391,7 @@ menu() {
     echo ' Source: https://github.com/theretrobristolian/retrodb'
     echo ' Run: retrodb  |  Script updates checked on launch'
     echo '----------------------------------------------------------------'
-    read -rp 'Choose an option: ' choice || break
+    prompt_read 'Choose an option: ' choice || break
     case "$choice" in
       1) run audit; pause ;;
       2) run patch_apply; pause ;;
@@ -2311,6 +2399,7 @@ menu() {
       4) more_menu ;;
       5) run permissions_menu; pause ;;
       0|q|Q) break ;;
+      '') continue ;;
       *) echo 'Invalid option.'; pause ;;
     esac
   done
