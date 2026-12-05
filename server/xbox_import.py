@@ -3,6 +3,8 @@
 import argparse
 import ctypes
 import hashlib
+import struct
+import json
 import os
 from pathlib import Path
 import re
@@ -461,6 +463,143 @@ def build_publish(root, source, game, work, extracted, before, target, done, xis
     print("DONE", target.name, "source retained:", done.name)
     return True
 
+
+def xbe_identity(read, size):
+    if not 0x11c <= size <= 128 * 1024**2:
+        raise ValueError("Invalid XBE size")
+    head = read(0, 0x11c)
+    if head[:4] != b"XBEH":
+        raise ValueError("Invalid XBE header")
+    cert = struct.unpack_from("<I", head, 0x118)[0] - struct.unpack_from("<I", head, 0x104)[0]
+    if cert < 0 or cert + 0xa4 > size:
+        raise ValueError("Invalid XBE certificate")
+    data = read(cert, 0xa4)
+    ident = f'{struct.unpack_from("<I", data, 8)[0]:08X}'
+    title = data[12:92].decode("utf-16-le", errors="replace").split("\0", 1)[0].strip()
+    digest = hashlib.sha256()
+    for offset in range(0, size, 1024**2):
+        digest.update(read(offset, min(1024**2, size-offset)))
+    return ident, title, digest.hexdigest()
+
+def bounded_reader(handle, start, size):
+    def read(offset, count):
+        if offset < 0 or count < 0 or offset + count > size:
+            raise ValueError("Read outside image extent")
+        handle.seek(start + offset)
+        data = handle.read(count)
+        if len(data) != count:
+            raise ValueError("Truncated image")
+        return data
+    return read
+
+def iso_identity(path):
+    # Same bounded root-directory layout as the Xbox catalogue reader.
+    with path.open("rb") as handle:
+        length = os.fstat(handle.fileno()).st_size
+        read = bounded_reader(handle, 0, length)
+        header = read(0x10000, 2048)
+        magic = b"MICROSOFT*XBOX*MEDIA"
+        if header[:20] != magic or header[-20:] != magic:
+            raise ValueError("Not an unsplit XISO")
+        sector, size = struct.unpack_from("<II", header, 20)
+        if not 14 <= size <= 16 * 1024**2:
+            raise ValueError("Invalid root directory")
+        directory = read(sector * 2048, size)
+        pending, visited = [0], set()
+        while pending:
+            offset = pending.pop()
+            if offset in visited or offset + 14 > len(directory):
+                raise ValueError("Invalid directory tree")
+            visited.add(offset)
+            left, right, sector, size, attr, n = struct.unpack_from("<HHIIBB", directory, offset)
+            if offset + 14 + n > len(directory):
+                raise ValueError("Invalid directory entry")
+            pending.extend(v * 4 for v in (left, right) if v)
+            if directory[offset+14:offset+14+n].lower() == b"default.xbe" and not attr & 0x10:
+                start = sector * 2048
+                if start + size > length:
+                    raise ValueError("XBE outside image")
+                return xbe_identity(bounded_reader(handle, start, size), size)
+        raise ValueError("No root default.xbe")
+
+def loose_identity(source):
+    game = folder_payload(source)
+    entries = [p for p in game.iterdir() if p.name.casefold() == "default.xbe"
+               and p.is_file() and not p.is_symlink()]
+    if len(entries) != 1:
+        raise ValueError("Expected one root default.xbe")
+    with entries[0].open("rb") as handle:
+        size = os.fstat(handle.fileno()).st_size
+        return xbe_identity(bounded_reader(handle, 0, size), size)
+
+def title_key(value):
+    return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+def canonical_title(ident):
+    # Read existing XDB cache only; no network or root-owned cache writes.
+    try:
+        data = json.loads((Path("/var/cache/retrodb/providers/xbox") / (ident + ".json")).read_text())
+        if str(data.get("title_id", "")).upper() == ident:
+            return str(data.get("name") or "")
+    except (OSError, ValueError, AttributeError):
+        pass
+    return ""
+
+class DuplicateIndex:
+    def __init__(self, root):
+        self.names = {}
+        self.ids = {}
+        self.hashes = {}
+        self.titles = {}
+        self.unreadable = 0
+        for path in sorted(root.iterdir()):
+            if path.suffix.casefold() != ".iso" or not path.is_file() or path.is_symlink() or path.name.startswith("."):
+                continue
+            self.add(self.names, path.name.casefold(), path.name)
+            self.add(self.titles, title_key(path.stem), path.name)
+            try:
+                self.register(path.name, iso_identity(path))
+            except (OSError, ValueError, struct.error) as exc:
+                self.unreadable += 1
+                print("[WARN] Cannot read existing XISO identity:", path.name, str(exc), flush=True)
+        print(f"[INFO] Duplicate index: {sum(map(len, self.names.values()))} existing ISOs; {self.unreadable} unreadable identities", flush=True)
+
+    @staticmethod
+    def add(index, key, name):
+        if key:
+            index.setdefault(key, set()).add(name)
+
+    def register(self, name, identity):
+        ident, title, digest = identity
+        self.add(self.names, name.casefold(), name)
+        if ident not in ("00000000", "FFFFFFFF"):
+            self.add(self.ids, ident, name)
+        self.add(self.hashes, digest, name)
+        for value in (title, canonical_title(ident), Path(name).stem):
+            self.add(self.titles, title_key(value), name)
+
+    def check(self, source):
+        name = title_name(source)
+        matches = {}
+        def collect(index, key, reason):
+            for existing in index.get(key, ()):
+                matches.setdefault(existing, set()).add(reason)
+        collect(self.names, name.casefold(), "filename")
+        collect(self.titles, title_key(Path(name).stem), "title")
+        identity = loose_identity(source)
+        ident, title, digest = identity
+        if ident not in ("00000000", "FFFFFFFF"):
+            collect(self.ids, ident, "Xbox Title ID " + ident)
+        collect(self.hashes, digest, "default.xbe SHA-256")
+        for value in (title, canonical_title(ident)):
+            collect(self.titles, title_key(value), "internal/canonical title")
+        return identity, matches
+
+def describe_duplicate(source, matches):
+    return "[SKIP] Potential duplicate: " + source.name + " | " + "; ".join(
+        name + " (" + ", ".join(sorted(reasons)) + ")" for name, reasons in sorted(matches.items()))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("operation", choices=("preview", "apply"))
@@ -475,19 +614,27 @@ def main():
     sources = folder_candidates(a.root) if a.folders else candidates(a.root)
     kind = "game folders" if a.folders else "archives"
     if a.operation == "preview":
+        index = DuplicateIndex(a.root) if a.folders and sources else None
+        duplicates = blocked = 0
         if a.verbose or a.folders:
             for source in sources:
                 if a.folders:
                     try:
                         game = folder_payload(source)
-                    except ValueError as exc:
+                        identity, matches = index.check(source)
+                        if matches:
+                            print(describe_duplicate(source, matches))
+                            duplicates += 1
+                            continue
+                    except (ValueError, OSError, struct.error) as exc:
+                        blocked += 1
                         print("[REVIEW]", source.relative_to(a.root), str(exc))
                         continue
                     print("[PROPOSED]", source.relative_to(a.root), "->", title_name(source),
                           "| payload:", game.relative_to(source))
                 else:
                     print("PROPOSED", source.relative_to(a.root), "->", title_name(source))
-        print(f"[SUMMARY] {len(sources)} eligible {kind}")
+        print(f"[SUMMARY] {len(sources)-duplicates-blocked} eligible {kind} | Potential duplicates: {duplicates} | Review: {blocked}")
         return
     if a.confirm != ("IMPORT XBOX FOLDERS" if a.folders else "IMPORT XBOX") or (a.limit is not None and a.limit < 1):
         p.error("Explicit confirmation and positive limit required")
@@ -498,7 +645,7 @@ def main():
     for name in ("z-done", "z-error"):
         archive_dir(a.root, name)
     selected = sources[:a.limit]
-    done = errors = review = skipped = attempted = 0
+    done = errors = review = skipped = attempted = duplicates = 0
     skipped_names = []
     WORKSPACE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if WORKSPACE.is_symlink() or not WORKSPACE.is_dir():
@@ -507,6 +654,7 @@ def main():
     progress = Progress(len(selected), console)
     with quiet_terminal(), progress, tempfile.NamedTemporaryFile(mode="w", buffering=1, prefix="import-", suffix=".log", dir=WORKSPACE, delete=False) as log:
         progress.finish(f"[INFO] Diagnostic log: {log.name}")
+        index = DuplicateIndex(a.root) if a.folders and selected else None
         for i, source in enumerate(selected, 1):
             with progress.lock:
                 progress.stage = ""
@@ -514,9 +662,21 @@ def main():
             attempted += 1
             stop = False
             try:
+                if index is not None:
+                    progress.show("Checking potential duplicates")
+                    output_name = title_name(source)
+                    identity, matches = index.check(source)
+                    if matches:
+                        duplicates += 1
+                        message = describe_duplicate(source, matches)
+                        print(message, file=log)
+                        progress.finish(message)
+                        continue
                 with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                     if (process_folder(a.root, source, xiso, progress) if a.folders else process(a.root, source, seven, xiso, progress)):
                         done += 1
+                        if index is not None:
+                            index.register(output_name, identity)
                     else:
                         errors += 1
                         progress.finish(f"[ERROR] Archive: {source.name}")
@@ -530,7 +690,7 @@ def main():
                     review += 1
                     progress.finish(f"[STOP] NAS capacity: {source.name}: {e}")
                     stop = True
-            except (OSError, ValueError, subprocess.CalledProcessError) as e:
+            except (OSError, ValueError, struct.error, subprocess.CalledProcessError) as e:
                 review += 1
                 print(str(e), file=log)
                 progress.finish(f"[REVIEW] {source.name}: {e}")
@@ -545,10 +705,10 @@ def main():
             if stop:
                 break
         progress.finish(f"[INFO] Processed {progress.completed}/{len(selected)} {kind}")
-    print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Skipped (local space): {skipped} | Not attempted: {len(selected)-attempted}')
+    print(f'[SUMMARY] Converted: {done} | Archive errors: {errors} | Review: {review} | Skipped (local space): {skipped} | Potential duplicates: {duplicates} | Not attempted: {len(selected)-attempted}')
     for name in skipped_names:
         print('[DEFERRED]', name)
-    if errors or review or skipped or attempted < len(selected):
+    if errors or review or skipped or duplicates or attempted < len(selected):
         raise SystemExit(10)  # Batch completed with exceptions; not a fatal worker error.
 
 if __name__ == "__main__":
