@@ -211,20 +211,33 @@ def candidates(root):
     return sorted(p for p in root.iterdir() if p.is_file() and not p.is_symlink()
                   and p.suffix.lower() in ARCHIVES and not p.name.startswith("."))
 
+def folder_game_roots(folder):
+    """Find outermost executable-bearing directories without following links."""
+    matches = []
+    for directory, dirs, files in os.walk(folder, followlinks=False):
+        here = Path(directory)
+        dirs[:] = sorted(d for d in dirs if not (here / d).is_symlink())
+        if any(n.casefold() == "default.xbe" and (here / n).is_file()
+               and not (here / n).is_symlink() for n in files):
+            matches.append(here)
+            # Nested demos/updaters belong to this game, not separate imports.
+            dirs[:] = []
+    return matches
+
 def folder_candidates(root):
     base = root / "z-files"
     if not base.is_dir() or base.is_symlink():
         raise ValueError("Xbox z-files staging directory unavailable or unsafe")
-    sources = []
-    for directory, dirs, files in os.walk(base, followlinks=False):
-        here = Path(directory)
-        dirs[:] = sorted(d for d in dirs if not (here / d).is_symlink())
-        if here != base and any(n.casefold() == "default.xbe" for n in files):
-            sources.append(here)
-            # A nested default.xbe may be an updater, demo or secondary executable.
-            # Preserve the entire game tree rather than importing its children.
-            dirs[:] = []
-    return sorted(sources)
+    # Keep the outer title directory as the source, even if the executable
+    # lives several levels deeper. Ambiguous wrappers require review.
+    return sorted(p for p in base.iterdir() if p.is_dir() and not p.is_symlink()
+                  and folder_game_roots(p))
+
+def folder_payload(source):
+    matches = folder_game_roots(source)
+    if len(matches) != 1:
+        raise ValueError(f"Expected one game in wrapper; found {len(matches)} game roots")
+    return matches[0]
 
 def game_root(folder):
     matches = [p.parent for p in folder.rglob("*") if p.name.lower() == "default.xbe" and p.is_file()]
@@ -352,8 +365,8 @@ def process_folder(root, source, xiso, progress=None):
     stage("Preflight")
     if source.is_symlink() or not source.is_dir():
         raise ValueError("Unsafe game directory")
-    if not any(p.name.casefold() == "default.xbe" and p.is_file() and not p.is_symlink() for p in source.iterdir()):
-        raise ValueError("Missing root default.xbe")
+    game = folder_payload(source)
+    print("[INFO] Game payload:", game.relative_to(source), flush=True)
     target = root / title_name(source)
     done = archive_dir(root, "z-done") / source.name
     for dest in (target, done):
@@ -370,7 +383,7 @@ def process_folder(root, source, xiso, progress=None):
     require_space(WORKSPACE, 2 * (size + overhead))
     require_space(root, size + overhead)
     with tempfile.TemporaryDirectory(prefix="retrodb-xbox-", dir=WORKSPACE) as work:
-        return build_publish(root, source, source, Path(work), None, None, target, done, xiso, stage, folder_mode=True)
+        return build_publish(root, source, game, Path(work), None, None, target, done, xiso, stage, folder_mode=True)
 
 def build_publish(root, source, game, work, extracted, before, target, done, xiso, stage, folder_mode=False):
     # Keep executable bytes unchanged for this first verified importer.
@@ -438,7 +451,7 @@ def build_publish(root, source, game, work, extracted, before, target, done, xis
             nas_hash, _ = hash_stream(b, stage, "Verifying NAS copy", total)
             if local_hash != nas_hash:
                 raise ValueError("NAS copy verification failed")
-        if folder_mode and manifest(source, stage, "Rechecking original folder") != expected:
+        if folder_mode and (folder_payload(source) != game or manifest(game, stage, "Rechecking original game") != expected):
             raise ValueError("Original game folder changed during import")
         stage("Publishing verified filename")
         move_new(staged, target)
@@ -464,7 +477,16 @@ def main():
     if a.operation == "preview":
         if a.verbose or a.folders:
             for source in sources:
-                print("PROPOSED", source.relative_to(a.root), "->", title_name(source))
+                if a.folders:
+                    try:
+                        game = folder_payload(source)
+                    except ValueError as exc:
+                        print("[REVIEW]", source.relative_to(a.root), str(exc))
+                        continue
+                    print("[PROPOSED]", source.relative_to(a.root), "->", title_name(source),
+                          "| payload:", game.relative_to(source))
+                else:
+                    print("PROPOSED", source.relative_to(a.root), "->", title_name(source))
         print(f"[SUMMARY] {len(sources)} eligible {kind}")
         return
     if a.confirm != ("IMPORT XBOX FOLDERS" if a.folders else "IMPORT XBOX") or (a.limit is not None and a.limit < 1):
