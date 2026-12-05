@@ -4,6 +4,7 @@ import ctypes
 import contextlib
 import sys
 import termios
+import uuid
 import os
 from pathlib import Path
 import re
@@ -74,7 +75,9 @@ def main():
         p.error("Explicit confirmation and journal required")
     releases = release_index()
     paths = sorted(a.root.iterdir())
-    occupied = {x.name.casefold() for x in paths}
+    occupied = {}
+    for entry in paths:
+        occupied.setdefault(entry.name.casefold(), set()).add(entry.name)
     plans = []
     kept = review = scanned = 0
     for path in paths:
@@ -85,11 +88,11 @@ def main():
             name, reason = proposed(path, releases)
             if name == path.name:
                 kept += 1
-            elif name.casefold() in occupied:
+            elif occupied.get(name.casefold(), set()) - {path.name}:
                 review += 1
                 print("[REVIEW] Name collision:", path.name, "->", name)
             else:
-                occupied.add(name.casefold())
+                occupied.setdefault(name.casefold(), set()).add(name)
                 plans.append((path, name, path.stat()))
                 print("[PROPOSED]", path.name, "->", name, "(" + reason + ")")
         except (OSError, ValueError, httpx.HTTPError) as exc:
@@ -99,19 +102,51 @@ def main():
     if a.operation == "preview":
         return
     import json
+    def record(log, **entry):
+        log.write(json.dumps(entry) + "\n")
+        log.flush()
+        os.fsync(log.fileno())
+
     with a.journal.open("x") as log:
         for path, name, before in plans:
             after = path.stat()
             if (before.st_size, before.st_mtime_ns, before.st_ino) != (after.st_size, after.st_mtime_ns, after.st_ino):
                 print("[REVIEW] Source changed:", path.name)
                 continue
-            log.write(json.dumps({"source": path.name, "target": name, "state": "planned"}) + "\n")
-            log.flush()
-            os.fsync(log.fileno())
-            move_new(path, path.with_name(name))
-            log.write(json.dumps({"source": path.name, "target": name, "state": "done"}) + "\n")
-            log.flush()
-            os.fsync(log.fileno())
+            target = path.with_name(name)
+            # Recheck live names before changing anything, including on SMB.
+            if any(p.name != path.name and p.name.casefold() == name.casefold()
+                   for p in path.parent.iterdir()):
+                print("[REVIEW] Name collision:", path.name, "->", name)
+                continue
+            record(log, source=path.name, target=name, state="planned")
+            if path.name.casefold() == name.casefold():
+                # Case-insensitive filesystems need a distinct intermediate
+                # name. Journal it before moving so interruptions are recoverable.
+                temporary = path.with_name(".xbox-case-" + uuid.uuid4().hex + ".iso")
+                record(log, source=path.name, target=name, temporary=temporary.name,
+                       state="case-temporary-planned")
+                move_new(path, temporary)
+                try:
+                    record(log, source=path.name, target=name, temporary=temporary.name,
+                           state="case-temporary")
+                    if any(p.name.casefold() == name.casefold() for p in path.parent.iterdir()):
+                        raise FileExistsError(target)
+                    move_new(temporary, target)
+                except BaseException:
+                    if temporary.exists():
+                        try:
+                            if any(p.name.casefold() == path.name.casefold() for p in path.parent.iterdir()):
+                                raise FileExistsError(path)
+                            move_new(temporary, path)
+                            record(log, source=path.name, target=name, state="rolled-back")
+                        except Exception as exc:
+                            print("[STOP] Restore original filename from", temporary,
+                                  "using journal:", a.journal, str(exc), file=sys.stderr)
+                    raise
+            else:
+                move_new(path, target)
+            record(log, source=path.name, target=name, state="done")
             print("[RENAMED]", name)
 
 if __name__ == "__main__":
