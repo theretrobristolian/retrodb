@@ -1,6 +1,9 @@
 """Preview-first canonical naming for verified Xbox XISOs."""
 import argparse
 import ctypes
+import contextlib
+import sys
+import termios
 import os
 from pathlib import Path
 import re
@@ -41,6 +44,23 @@ def move_new(src, dst):
         n = ctypes.get_errno()
         raise OSError(n, os.strerror(n), str(dst))
 
+@contextlib.contextmanager
+def quiet_terminal():
+    # sudo may allocate its own PTY; suppress echo there as well as in
+    # the calling manager. Keep Ctrl-C and restore/flush on exit.
+    if not sys.stdin.isatty():
+        yield
+        return
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    quiet = saved.copy()
+    quiet[3] &= ~(termios.ECHO | termios.ECHONL)
+    termios.tcsetattr(fd, termios.TCSANOW, quiet)
+    try:
+        yield
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("operation", choices=("preview", "apply"))
@@ -56,22 +76,26 @@ def main():
     paths = sorted(a.root.iterdir())
     occupied = {x.name.casefold() for x in paths}
     plans = []
+    kept = review = scanned = 0
     for path in paths:
         if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".iso" or path.name.startswith((".", "OLD_", "NEW_")):
             continue
+        scanned += 1
         try:
             name, reason = proposed(path, releases)
             if name == path.name:
-                print("[KEEP]", path.name, reason)
+                kept += 1
             elif name.casefold() in occupied:
+                review += 1
                 print("[REVIEW] Name collision:", path.name, "->", name)
             else:
                 occupied.add(name.casefold())
                 plans.append((path, name, path.stat()))
                 print("[PROPOSED]", path.name, "->", name, "(" + reason + ")")
         except (OSError, ValueError, httpx.HTTPError) as exc:
+            review += 1
             print("[REVIEW]", path.name, str(exc))
-    print(f"[SUMMARY] Proposed renames: {len(plans)}")
+    print(f"[SUMMARY] Scanned: {scanned} | Unchanged: {kept} | Proposed renames: {len(plans)} | Review: {review}")
     if a.operation == "preview":
         return
     import json
@@ -91,4 +115,5 @@ def main():
             print("[RENAMED]", name)
 
 if __name__ == "__main__":
-    main()
+    with quiet_terminal():
+        main()
