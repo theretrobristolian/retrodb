@@ -575,32 +575,56 @@ def update_ftp():
             ftp.close()
 
 
+def screen(title):
+    if sys.stdout.isatty() and os.environ.get("TERM", "dumb") != "dumb":
+        print("\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[2J\033[H", end="")
+    print(f"xeRAbora / {title}\n")
+    print("-" * 68 + "\n")
+
+
 def menu():
-    while True:
-        print("\nxeRAbora — PS2 memory-card / OPL-RA manager")
-        print("  1) Setup MemCard PRO2 FTP and output path")
-        print("  2) Install/check mymc++ dependencies")
-        print("  3) Test MemCard PRO2 FTP (read-only)")
-        print("  4) Download & verify latest normal/debug OPL-RA ELFs")
-        print("  5) Update MemCard PRO2 default card over FTP (backup and confirmation)")
-        print("  6) Patch a local .mc2 image for SD card / SMB distribution")
-        print("  7) Inspect installed and cached ELF versions (read only)")
-        print("  8) Clean verified old release ELF downloads (confirmation)")
-        print("  0) Back")
-        choice = input("Choose: ").strip()
+    operations = {
+        "1": ("Setup MemCard PRO2 FTP and output path", setup),
+        "2": ("Install/check mymc++ dependencies", install_deps),
+        "3": ("Test MemCard PRO2 FTP (read-only)", test_connection),
+        "4": ("Download & verify latest normal/debug OPL-RA ELFs", lambda: print("[READY]", download_release())),
+        "5": ("Update MemCard PRO2 default card over FTP (backup and confirmation)", update_ftp),
+        "6": ("Patch a local .mc2 image for SD card / SMB distribution", make_offline),
+        "7": ("Inspect installed and cached ELF versions (read only)", inspect_local),
+        "8": ("Clean verified old release ELF downloads (confirmation)", cleanup_old_releases),
+    }
+    # Readline handles common arrow-key escape sequences for normal input().
+    if sys.stdin.isatty():
         try:
-            if choice == "1": setup()
-            elif choice == "2": install_deps()
-            elif choice == "3": test_connection()
-            elif choice == "4": print("[READY]", download_release())
-            elif choice == "5": update_ftp()
-            elif choice == "6": make_offline()
-            elif choice == "7": inspect_local()
-            elif choice == "8": cleanup_old_releases()
-            elif choice == "0": return
-            else: print("Invalid choice.")
-        except (Exception, KeyboardInterrupt) as exc:
-            print(f"\n[STOP] {exc}", file=sys.stderr)
+            import readline
+        except ImportError:
+            pass
+    while True:
+        screen("PS2 memory-card / OPL-RA manager")
+        for number, (label, _) in operations.items():
+            print(f"  {number}) {label}")
+        print("  0) Back\n")
+        try:
+            choice = input("Choose: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if choice in ("0", "q", "Q"):
+            return
+        if not choice:
+            continue
+        if choice not in operations:
+            print("Invalid choice.")
+        else:
+            title, operation = operations[choice]
+            screen("Memory cards / " + title)
+            try:
+                operation()
+            except (Exception, KeyboardInterrupt) as exc:
+                print(f"\n[STOP] {exc}", file=sys.stderr)
+        try:
+            input("\nPress Enter to return to the menu...")
+        except (EOFError, KeyboardInterrupt):
+            return
 
 
 if __name__ == "__main__":
