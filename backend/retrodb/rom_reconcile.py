@@ -36,12 +36,20 @@ def reconcile(session, source_id, platform_id, mount_root, root_relative, record
             key = (digest, stat_map[relative].st_size, Path(relative).suffix[1:].lower())
             new[key].append((root_relative / relative).as_posix())
     reused = 0
+    historical = 0
+    ambiguous = 0
     for key, targets in new.items():
         candidates = old.get(key, [])
         if len(targets) != 1 or len(candidates) != 1:
+            if candidates:
+                ambiguous += len(candidates)
             continue
         target = targets[0]
         if target in by_path:
+            current = by_path[target]
+            prior = candidates[0]
+            if prior.is_missing and not current.is_missing and (current.ra_hash or '').lower() == key[0] and current.size_bytes == key[1]:
+                historical += 1
             continue
         item = candidates[0]
         del by_path[item.relative_path]
@@ -51,4 +59,8 @@ def reconcile(session, source_id, platform_id, mount_root, root_relative, record
     if reused:
         session.flush()
     print(f"[RECONCILE] {reused} existing ROM records followed renamed or moved files")
+    if historical:
+        print(f"[RECONCILE] {historical} historical renamed-path records retained as missing; live records already exist")
+    if ambiguous:
+        print(f"[RECONCILE] {ambiguous} ambiguous old records left unchanged")
     return by_path
