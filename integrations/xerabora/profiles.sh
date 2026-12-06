@@ -29,13 +29,13 @@ list_profiles() {
 }
 create_profile() {
   local name answer pass cfg
-  read -rp "Profile name (letters, digits, underscore or dash): " name
+  xr_read "Profile name (letters, digits, underscore or dash): " name
   valid "$name" || { echo "Invalid profile name" >&2; return 1; }
   cfg="$(profile_dir "$name")"
   [[ ! -e "$cfg" ]] || { echo "Profile already exists; select it instead" >&2; return 1; }
   mkdir -m 700 "$cfg"
   # Login will create $cfg/xerabora/credentials; no stored password.
-  read -rp "RetroAchievements username: " answer
+  xr_read "RetroAchievements username: " answer
   [[ -n "$answer" ]] || { echo "Username required" >&2; return 1; }
   echo "Authenticate once; when login succeeds, press Ctrl+C to stop the foreground client."
   read -rsp "RetroAchievements password (hidden): " pass
@@ -50,12 +50,12 @@ create_profile() {
 }
 set_key() {
   local name cfg key tmp answer
-  read -rp "Profile name: " name
+  xr_read "Profile name: " name
   valid "$name" || return 1
   cfg="$(profile_dir "$name")"
   [[ -d "$cfg" ]] || { echo "Profile missing" >&2; return 1; }
   if [[ -s "$cfg/xerabora/apikey" ]]; then
-    read -rp "Existing key found. Replace? [y/n] (default: no) " answer
+    xr_read "Existing key found. Replace? [y/n] (default: no) " answer
     [[ "$answer" =~ ^[Yy]$ ]] || return 0
   fi
   read -rsp "Paste Web API key (hidden; blank cancels): " key
@@ -92,7 +92,7 @@ activate() {
   fi
   echo " 0) Return to player profiles menu"
   xr_draw_footer
-  read -rp "Select profile number: " choice || return 0
+  xr_read "Select profile number: " choice || return 0
   [[ "$choice" != 0 ]] || return 0
   [[ "$choice" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid selection."; return 0; }
   (( choice <= ${#names[@]} )) || { echo "Invalid selection."; return 0; }
@@ -105,7 +105,7 @@ activate() {
   echo "Switching from ${active:-original-default} to $name."
   echo "Finish and save your PS2 game before switching accounts."
   local answer
-  read -rp "Continue? [y/n] (default: no) " answer
+  xr_read "Continue? [y/n] (default: no) " answer
   [[ "$answer" =~ ^[Yy]$ ]] || { echo "Cancelled."; return 0; }
   # xeRAbora reads native LAN flag from each profile's XDG config directory.
   # Mirror the single server-wide preference into the selected profile before start.
@@ -143,7 +143,7 @@ EOF
 import_existing() {
   local name cfg
   [[ -s "$ORIGINAL/credentials" ]] || { echo "No existing default credential token found" >&2; return 1; }
-  read -rp "Name for existing account [theretrobristolian]: " name
+  xr_read "Name for existing account [theretrobristolian]: " name
   name="${name:-theretrobristolian}"
   valid "$name" || return 1
   cfg="$(profile_dir "$name")"
@@ -170,18 +170,18 @@ menu() {
     echo "  8) Configure server-wide Web UI / LAN access"
     echo "  0) Return to main menu"
     xr_draw_footer
-    read -rp "Choose an option: " answer || return
+    xr_read "Choose an option: " answer || return
     case "$answer" in
-      1) list_profiles; xr_pause ;;
-      2) import_existing; xr_pause ;;
-      3) create_profile; xr_pause ;;
-      4) set_key; xr_pause ;;
+      1) xr_run "Players / List" list_profiles ;;
+      2) xr_operation "Players / Import existing account"; import_existing; xr_pause ;;
+      3) xr_operation "Players / Create profile"; create_profile; xr_pause ;;
+      4) xr_operation "Players / Web API key"; set_key; xr_pause ;;
       5) activate; xr_pause ;;
-      6) systemctl --no-pager status "$SERVICE" || true; xr_pause ;;
-      7) xr_follow_log; xr_pause ;;
+      6) xr_run "Service status" systemctl --no-pager status "$SERVICE" ;;
+      7) xr_operation "Game and achievement log"; xr_follow_log; xr_pause ;;
       8) bash "$SCRIPT_DIR/install.sh" web-ui; xr_pause ;;
       0|q|Q) return ;;
-      *) echo "Invalid selection."; xr_pause ;;
+      "") continue ;; *) echo "Invalid selection."; xr_pause ;;
     esac
   done
 }
