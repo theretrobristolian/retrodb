@@ -1295,6 +1295,7 @@ gamegear_audit() {
   local root="$MOUNT/roms/sega/gamegear"
   local catalogue="/var/cache/retrodb/providers/retroachievements/gamegear.json"
   local report="$HOME/retrodb-exports/RetroDB-Sega-Game Gear-Audit.csv"
+  mount_ready || return 1
   echo '[CHECK] Read-only Sega Game Gear ROM inventory / RetroAchievements compatibility'
   if ! sudo test -d "$root"; then
     echo "[ERROR] Sega Game Gear folder not found: $root" >&2
@@ -1334,7 +1335,8 @@ gamegear_audit() {
   ( umask 077; sudo python3 "$HERE/report_gamegear_audit.py" \
       --root "$root" --ra-catalogue "$catalogue" \
       --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
-      "${dat_args[@]}" --output "$report" ) || return 1
+      "${dat_args[@]}" --output "$report" --quiet ) || return 1
+  echo "[OK] ROM hashes collected; retrieving registered release descriptions."
   # Fetch release names for exact local matches via the service-owned cache.
   local naming_stage="/var/lib/retrodb/reports/gamegear-naming.csv"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
@@ -1345,7 +1347,7 @@ gamegear_audit() {
   ( umask 077; sudo python3 "$HERE/report_gamegear_audit.py" \
       --root "$root" --ra-catalogue "$catalogue" \
       --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
-      "${dat_args[@]}" --output "$report" ) || return 1
+      "${dat_args[@]}" --output "$report" --enrich-existing ) || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" || return 1
   chmod 0600 "$report" || return 1
   # Stage under the service account: it cannot read $HOME directly.
@@ -1373,6 +1375,7 @@ gamegear_rename() {
   local rwroot="$PILOT_ROOT/roms/sega/gamegear"
   local source answer journal result=0
 
+  mount_ready || return 1
   sudo test -d "$root" || { echo '[STOP] Sega GAME GEAR directory missing; mount RetroNAS first.'; return 1; }
   sudo test -r "$catalogue" || {
     echo '[INFO] The GAME GEAR RA catalogue is missing; auditing first.'
@@ -1380,9 +1383,12 @@ gamegear_rename() {
   }
   echo '[PREVIEW] Exact hash-backed release filenames; existing alphabetical folders preserved.'
   echo '[INFO] ROM bytes are unchanged. Unverified names are left for review.'
+  local preview_status=0
   sudo python3 "$HERE/gamegear_rename.py" preview \
     --root "$root" --ra-catalogue "$catalogue" \
-    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gamegear.dat || return 1
+    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gamegear.dat || preview_status=$?
+  if [[ "$preview_status" -eq 3 ]]; then echo "[OK] No eligible renames."; return 0; fi
+  (( preview_status == 0 )) || return "$preview_status"
   echo
   prompt_read 'Type RENAME GAME GEAR to apply eligible ROM-only renames (Enter cancels): ' answer
   [[ "$answer" == "RENAME GAME GEAR" ]] || { echo 'Cancelled; no changes made.'; return 0; }
