@@ -572,3 +572,14 @@ PROFILES["atomiswave"].update(
 )
 PROFILES["dreamcast"]["lineage_note"] = "Sega's final home console."
 PROFILES["playstation-vita"]["lineage_note"] = "Sony's final dedicated PlayStation handheld; PlayStation TV is a hardware variant, not a successor."
+
+PROFILES["gamegear"] = {
+    "uk": "1991", "jp": "6 October 1990", "us": "1991",
+    "generation": "Fourth", "predecessor": None, "successor": None,
+    "overview": "Sega's colour handheld, based on Master System architecture. RetroDB recursively indexes raw .gg ROMs and checks official RetroAchievements hashes.",
+    "cpu": "Zilog Z80-compatible processor (~3.58 MHz)",
+    "memory": "8 KiB RAM; 16 KiB VRAM", "media": "Game Gear cartridges",
+    "video": "160 × 144 colour LCD", "audio": "PSG; stereo headphone output",
+    "guides": ["Keep alphabetical folders intact", "Verify ROM MD5 against No-Intro and RetroAchievements"]
+}
+HARDWARE_NAMES["gamegear"] = "Sega Game Gear"
