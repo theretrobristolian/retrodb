@@ -72,9 +72,42 @@ xr_web_urls() {
     printf ' Web UI: localhost only; LAN access disabled\n'
   fi
 }
+
+# Shared presentation for menus and operation pages, without changing scrollback.
+xr_screen_clear() {
+  if [[ -t 1 && "${TERM:-dumb}" != dumb ]]; then
+    printf '\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[2J\033[H'
+  fi
+}
+xr_operation() {
+  xr_screen_clear
+  printf 'xeRAbora / %s\n\n' "$1"
+  printf '%s\n\n' '--------------------------------------------------------------------'
+}
+xr_read() {
+  # Readline consumes cursor/trackpad escape sequences rather than echoing
+  # them into the menu. Keep secret prompts on their existing read -s path.
+  if [[ -t 0 && -t 1 && "${TERM:-dumb}" != dumb ]]; then
+    read -e -r -p "$1" "$2"
+  else
+    read -r -p "$1" "$2"
+  fi
+}
+xr_run() {
+  local title="$1" result=0
+  shift
+  xr_operation "$title"
+  "$@" || result=$?
+  if (( result != 0 )); then
+    printf '\n[ERROR] Operation failed (exit %s).\n' "$result" >&2
+  fi
+  xr_pause
+  return 0
+}
+
 xr_draw_header() {
   local title="${1-Main menu}"
-  if [[ -t 1 ]]; then printf '\033[2J\033[H'; fi
+  xr_screen_clear
   cat <<'ART'
  __  __ _____ ____      _    ____   ___  ____      _
  \ \/ /| ____|  _ \    / \  | __ ) / _ \|  _ \    / \
@@ -103,7 +136,7 @@ xr_draw_footer() {
   printf ' Launch manager: xerabora (automatically checks for script updates)\n'
   printf '%s\n' '--------------------------------------------------------------------'
 }
-xr_pause() { local unused; read -rp 'Press Enter to return to the menu...' unused || true; }
+xr_pause() { local unused; xr_read 'Press Enter to return to the menu...' unused || true; }
 xr_follow_log() {
   local log profile service
   if [[ -s "$HOME/.config/xerabora-profiles/active" ]]; then
