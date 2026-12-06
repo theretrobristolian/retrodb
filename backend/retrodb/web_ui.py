@@ -23,6 +23,8 @@ from retrodb.providers.gamedb import load as load_gamedb
 router = APIRouter(include_in_schema=False)
 
 CSS = """
+.dash-hero{padding:32px 0 26px;border-bottom:1px solid #293952;margin-bottom:20px}.dash-hero h1{font-size:clamp(32px,5vw,54px);letter-spacing:-2px;margin:8px 0}.dash-hero p{margin:8px 0 20px}.dash-actions{display:flex;flex-wrap:wrap;gap:10px}.dash-actions .secondary{background:transparent}.dash-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.dash-metrics .card{min-height:0;padding:18px}.dash-metrics .metric{font-size:clamp(26px,4vw,42px);margin:6px 0;font-variant-numeric:tabular-nums}.dash-metrics .muted{font-size:13px}.dash-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}.dash-head h2,.dash-head h3{margin:0}.dash-main{margin:30px 0 14px}.dash-main a{font-size:13px;color:#9ebeff}.dash-maker{margin-bottom:20px}.dash-maker .dash-head{margin:0 0 9px}.dash-maker h3{font-size:16px}.dash-maker .muted{font-size:12px}.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.dash-system,.dash-link{position:relative;display:flex;flex-direction:column;gap:6px;padding:15px 17px;border:1px solid #293952;border-radius:12px;background:#151f32;min-width:0;overflow-wrap:anywhere}.dash-system:hover,.dash-link:hover{border-color:#527cc6;background:#1b2940}.dash-system strong,.dash-link strong{font-size:15px;padding-right:12px}.dash-year,.dash-link span{font-size:12px;color:#9daeca}.dash-count{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}.dash-arrow{position:absolute;right:14px;top:13px;color:#9ebeff}.dash-ra{font-size:12px;color:#f5ca65}.dash-status{font-size:12px;color:#9daeca}.dash-status.ready{color:#8ad6ac}.dash-foot{font-size:12px;margin-top:22px}.dash a:focus-visible{outline:2px solid #9ebeff;outline-offset:3px}@media(max-width:600px){.dash-hero{padding-top:12px}.dash-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dash-metrics .card:last-child{grid-column:1/-1}.dash-metrics .card{padding:13px}.dash-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dash-system,.dash-link{padding:12px}.dash-system strong{font-size:14px}}
+
 :root{color-scheme:dark;font:16px system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1020;color:#eaf0fc}
 *{box-sizing:border-box}html{width:100%;max-width:100%;overflow-x:clip}body{margin:0;width:100%;max-width:100%;overflow-x:clip}a{color:inherit;text-decoration:none}a:hover{color:#9ebeff}
 header{position:sticky;top:0;z-index:20;border-bottom:1px solid #263047;background:#11192c;padding:18px max(24px,calc((100vw - 1200px)/2))}
@@ -541,48 +543,75 @@ def platform_counts(db: Session):
 
 @router.get("/", response_class=HTMLResponse)
 def homepage(request: Request, db: Session = Depends(get_session)):
-    """Read-only landing dashboard; never execute privileged host commands."""
-    platforms = platform_counts(db)
-    total = sum(count for _, count in platforms)
-    available = len([1 for _, count in platforms if count])
-    nas_path = Path("/mnt/retrodb-retronas")
-    # Existence does not prove a share is mounted. Avoid claiming live health
-    # or free capacity from a path that could be an unmounted local directory.
+    """Collection-first dashboard using live inventory and cached RA metadata."""
+    platforms = [(p, int(n)) for p, n in platform_counts(db) if n]
+    total = sum(n for _, n in platforms)
+    guest = is_guest(request)
+    playable = (LibraryItem.is_missing.is_(False) &
+                or_(Platform.slug != "playstation",
+                    func.lower(LibraryItem.extension).in_(("cue", "chd", "pbp", "iso", "cso", "zso"))))
+    matched = db.execute(select(Platform.slug, LibraryItem.ra_game_id, func.count(LibraryItem.id))
+                         .join(Platform, Platform.id == LibraryItem.platform_id)
+                         .where(playable, LibraryItem.ra_game_id.is_not(None),
+                                func.lower(LibraryItem.ra_match_status) == "matched")
+                         .group_by(Platform.slug, LibraryItem.ra_game_id)).all()
+    achievements = Counter()
+    catalogues = {}
+    supported = {"playstation", "playstation-2", "playstation-portable", "sega-32x",
+                 "sg1000", "gamegear", "master-system", "megacd", "saturn", "dreamcast", "gamecube"}
+    for slug, game_id, count in matched:
+        if slug not in supported:
+            continue
+        if slug not in catalogues:
+            try:
+                catalogues[slug] = _ra_achievement_counts(slug, (RA_CACHE / f"{slug}.json").stat().st_mtime_ns)
+            except OSError:
+                catalogues[slug] = {}
+        if catalogues[slug].get(int(game_id), 0) > 0:
+            achievements[slug] += int(count)
+    groups = {}
+    for p, count in platforms:
+        groups.setdefault(p.manufacturer or "Other", []).append((p, count))
+    sections = []
+    for maker, systems in sorted(groups.items(), key=lambda pair: (-sum(n for _, n in pair[1]), pair[0])):
+        subtotal = sum(n for _, n in systems)
+        cards = []
+        for p, count in sorted(systems, key=lambda pair: (pair[0].release_date is None, str(pair[0].release_date or ""), pair[0].name)):
+            year = str(p.release_date.year) if p.release_date else "Arcade / console"
+            ra = achievements[p.slug]
+            badge = f'<span class="dash-ra">★ {ra:,} with achievements</span>' if ra else ''
+            cards.append(f'<a class="dash-system" href="/library/{quote(p.slug)}">'
+                         f'<span class="dash-year">{escape(year)}</span>'
+                         f'<strong>{escape(p.name)}</strong><span class="dash-count">{count:,} entries</span>'
+                         f'{badge}<span class="dash-arrow" aria-hidden="true">↗</span></a>')
+        sections.append(f'<section class="dash-maker"><div class="dash-head"><h3>{escape(maker)}</h3>'
+                        f'<span class="muted">{len(systems)} systems · {subtotal:,} entries</span></div>'
+                        f'<div class="dash-grid">{"".join(cards)}</div></section>')
     try:
         mounts = Path("/proc/mounts").read_text(encoding="utf-8")
-        nas_mounted = any(line.split()[1] == str(nas_path) and line.split()[2] == "cifs"
-                          for line in mounts.splitlines() if len(line.split()) >= 3)
+        nas_mounted = any(line.split()[1:3] == ["/mnt/retrodb-retronas", "cifs"] for line in mounts.splitlines())
     except OSError:
         nas_mounted = False
-    nas_status = "CIFS mounted" if nas_mounted else "Mount not confirmed"
-    nas_details = "Collection availability detected" if nas_mounted else "Check RetroNAS mount status"
-    private = "" if is_guest(request) else (
-        '<a class="card" href="/settings"><div class="eyebrow">Administration</div>'
-        '<h2>Settings →</h2><p class="muted">Library and server management</p></a>')
-    return page("Home", f"""<div class="eyebrow">The Retro Bristolian · Collection & services</div>
-<h1>Welcome to RetroDB</h1>
-<p class="muted">A home for your retro gaming collection: explore classic systems,
-review RetroAchievements compatibility and keep your gaming services in sight.</p>
-<div class="grid">
-<div class="card"><div class="label">Indexed games / disc entries</div><div class="metric">{total:,}</div>
-<p class="muted">Playable entries; PS1 BIN track files excluded from totals</p></div>
-<div class="card"><div class="label">Systems in collection</div><div class="metric">{available}</div>
-<p class="muted">Of {len(platforms)} catalogued platforms</p></div>
-<a class="card" href="/consoles"><div class="eyebrow">Browse</div><h2>Systems →</h2>
-<p class="muted">Browse by manufacturer, generation or release year</p></a></div>
-<h2>Collection & services</h2><div class="grid">
-<div class="card"><div class="eyebrow">RetroNAS · Read-only check</div><h2>{escape(nas_status)}</h2>
-<p class="muted">{escape(nas_details)}. Detailed NAS capacity and free space monitoring are planned.</p></div>
-<div class="card"><div class="eyebrow">xeRAbora</div><h2>Achievement relay</h2>
-<p class="muted">Live player, current game and service status integration is planned.</p>
-<a href="/online-services">Open services →</a></div>
-<div class="card"><div class="eyebrow">RetroAchievements</div><h2>Track your progress</h2>
-<p class="muted">Latest achievement unlocks and player activity are coming next.</p>
-<a href="https://retroachievements.org/" target="_blank" rel="noopener">RetroAchievements website ↗</a></div>
-<div class="card"><div class="eyebrow">RetroDB</div><h2>Library dashboard</h2>
-<p class="muted">Browse indexed releases and review the collection. Live audit summaries are planned.</p>
-<a href="/library">Explore games →</a></div>
-{private}</div>""", guest=is_guest(request))
+    nas_status = "RetroNAS mounted" if nas_mounted else "RetroNAS mount not confirmed"
+    nas_class = "ready" if nas_mounted else "unknown"
+    private = "" if guest else (
+        '<a class="dash-link" href="/profile"><strong>My profile</strong><span>Achievement progress →</span></a>'
+        '<a class="dash-link" href="/online-services"><strong>Online services</strong><span>xeRAbora &amp; XLink Kai →</span></a>'
+        '<a class="dash-link" href="/settings"><strong>Settings</strong><span>Library &amp; server management →</span></a>')
+    return page("Dashboard", f"""<div class="dash">
+<div class="dash-hero"><div class="eyebrow">The Retro Bristolian · Digital collection</div>
+<h1>Explore your collection.</h1><p class="muted">Your games, classic hardware and RetroAchievements in one place.</p>
+<div class="dash-actions"><a class="btn" href="/library">Browse library →</a><a class="btn secondary" href="/consoles">Explore systems →</a></div></div>
+<div class="dash-metrics">
+<div class="card"><span class="label">Playable entries</span><div class="metric">{total:,}</div><span class="muted">Games &amp; disc entries</span></div>
+<div class="card"><span class="label">Systems</span><div class="metric">{len(platforms)}</div><span class="muted">{len(groups)} manufacturers</span></div>
+<div class="card"><span class="label">Achievement-ready entries</span><div class="metric achievement">{sum(achievements.values()):,}</div><span class="muted">Verified matches with achievement sets</span></div></div>
+<div class="dash-head dash-main"><h2>Your systems</h2><a href="/consoles">Hardware catalogue →</a></div>
+{"".join(sections) or '<p class="muted">No active library entries yet.</p>'}
+<div class="dash-head dash-main"><h2>Collection &amp; services</h2><span class="dash-status {nas_class}">{nas_status}</span></div>
+<div class="dash-grid">{private}<a class="dash-link" href="https://retroachievements.org/" target="_blank" rel="noopener"><strong>RetroAchievements</strong><span>Community &amp; game sets ↗</span></a></div>
+<p class="muted dash-foot">Live database counts · PlayStation track files excluded · Achievement totals reflect cached verified sets.</p>
+</div>""", guest=guest)
 
 
 @router.get("/consoles", response_class=HTMLResponse)
