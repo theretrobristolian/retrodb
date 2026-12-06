@@ -31,7 +31,7 @@ prerequisites() {
       echo "apt-get not found; install Debian prerequisites manually." >&2
       return 1
     fi
-    read -rp "Install required packages with apt-get now? [y/n] (default: no) " reply
+    xr_read "Install required packages with apt-get now? [y/n] (default: no) " reply
     [[ "$reply" =~ ^[Yy]$ ]] || return 1
     sudo -v || return 1
     sudo apt-get update || return 1
@@ -57,7 +57,7 @@ active_config_dir() {
 
 login() {
   [[ -x "$DIR/$BIN" ]] || { echo "Install first" >&2; exit 1; }
-  read -rp "RetroAchievements username: " RA_USER
+  xr_read "RetroAchievements username: " RA_USER
   read -rsp "RetroAchievements password (not saved): " RA_PASSWORD
   echo
   [[ -n "$RA_USER" && -n "$RA_PASSWORD" ]] || { echo "Credentials required" >&2; exit 1; }
@@ -254,17 +254,19 @@ install_client() {
     prompt_api_key
     return
   fi
-  read -rp "Download, verify, install $version and restart service? [y/n] (default: no) " confirm
+  xr_read "Download, verify, install $version and restart service? [y/n] (default: no) " confirm
   [[ "$confirm" =~ ^[Yy]$ ]] || { echo "No changes made."; return; }
   base="https://github.com/hacan359/xerabora/releases/download/$version"
   tmp="$(mktemp -d)"
   trap 'rm -rf "${tmp:-}"' EXIT
   for file in SHA256SUMS xerabora-linux-x86_64 OPL-RA.ELF; do
-    curl -fL --retry 3 --connect-timeout 15 -o "$tmp/$file" "$base/$file"
+    printf '  [DOWNLOAD] %s\n' "$file"
+    curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp/$file" "$base/$file" || return 1
   done
   # Debug console ELF is optional; only install verified upstream artifacts.
   if grep -Eq '^[a-fA-F0-9]{64} [* ]OPL-RA-debug\.ELF$' "$tmp/SHA256SUMS"; then
-    curl -fL --retry 3 --connect-timeout 15 -o "$tmp/OPL-RA-debug.ELF" "$base/OPL-RA-debug.ELF" || return 1
+    echo "  [DOWNLOAD] OPL-RA-debug.ELF"
+    curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp/OPL-RA-debug.ELF" "$base/OPL-RA-debug.ELF" || return 1
   fi
   for file in xerabora-linux-x86_64 OPL-RA.ELF; do
     grep -Eq "^[a-fA-F0-9]{64} [* ]$file$" "$tmp/SHA256SUMS" || { echo "Missing checksum for $file" >&2; return 1; }
@@ -278,6 +280,8 @@ install_client() {
     echo "[SAFE] Existing xeRAbora binary and profiles were not changed." >&2
     return 1
   fi
+  echo "[OK] Release checksums and CPU compatibility verified."
+  echo "[RUN] Backing up and installing release files..."
   local previous_unit
   previous_unit="$(mktemp)"
   if sudo test -f /etc/systemd/system/xerabora.service; then
@@ -325,7 +329,7 @@ EOF
   if [[ -n "$server_flag" ]]; then echo "[OK] xeRAbora $version uses persistent --server mode."; fi
   if [[ "$mode" == auto ]]; then sudo systemctl enable xerabora.service; fi
   if [[ "$old" == unknown && ! -s "$HOME_PATH/.config/xerabora/credentials" ]]; then
-    read -rp "Authenticate now? [y/n] (default: yes) " confirm
+    xr_read "Authenticate now? [y/n] (default: yes) " confirm
     if [[ ! "$confirm" =~ ^[Nn]$ ]]; then login; else echo "Run login and then start when ready"; return; fi
   fi
   if [[ "$mode" == disabled ]]; then
@@ -333,9 +337,10 @@ EOF
   elif [[ "$mode" == manual ]] && ! systemctl is-active --quiet xerabora.service; then
     echo "Service installed; manual mode preserved (not started)."
   else
-    sudo systemctl restart xerabora.service
+    echo "[RUN] Restarting xeRAbora and checking service health..."
+    sudo systemctl restart xerabora.service || return 1
     if verify_running_service; then
-      echo "Service active: $version"
+      echo "[OK] Service active: $version"
     else
       rollback_failed_upgrade "$previous_unit"
       echo "[ERROR] Upgrade failed health check; previous binary and service restored." >&2
@@ -349,8 +354,9 @@ EOF
       echo "[WARN] xeRAbora installed, but launcher setup failed. Use bash integrations/xerabora/install.sh."
     fi
   fi
-  echo "Matching PS2 ELF: /opt/xerabora/OPL-RA.ELF (copy to your PS2 when upgrading)"
-  show_elf_download
+  echo
+  echo "[READY] Matching PS2 ELF: /opt/xerabora/OPL-RA.ELF"
+  echo "[INFO] Advanced options > 7 for download instructions."
   prompt_api_key
 }
 
@@ -378,7 +384,7 @@ api_key_present() { [[ -s "$(active_config_dir)/apikey" ]]; }
 set_api_key() {
   local key answer keytmp
   if api_key_present; then
-    read -rp "Web API key exists. Replace? [y/n] (default: no) " answer
+    xr_read "Web API key exists. Replace? [y/n] (default: no) " answer
     [[ "$answer" =~ ^[Yy]$ ]] || return 0
   fi
   echo "Get your key from https://retroachievements.org/settings (Keys)"
@@ -406,7 +412,7 @@ prompt_api_key() {
     echo "Web API key: configured"
   else
     echo "Web API key: missing"
-    read -rp "Add Web API key? [y/n] (default: no) " answer
+    xr_read "Add Web API key? [y/n] (default: no) " answer
     if [[ "$answer" =~ ^[Yy]$ ]]; then set_api_key; fi
   fi
 }
@@ -449,7 +455,7 @@ configure_service_startup() {
   echo "  3) Disabled: prevent startup until re-enabled"
   echo "  0) Return to main menu"
   xr_draw_footer
-  read -rp "Choose an option: " choice || return 0
+  xr_read "Choose an option: " choice || return 0
   case "$choice" in
     1) mode=auto ;;
     2) mode=manual ;;
@@ -515,7 +521,7 @@ web_ui_settings() {
   echo "  4) Disable Web UI entirely"
   echo "  0) Return to main menu"
   xr_draw_footer
-  read -rp "Choose an option: " choice || return 0
+  xr_read "Choose an option: " choice || return 0
   case "$choice" in
     1|2|3|4) ;;
     0) return 0 ;;
@@ -526,7 +532,7 @@ web_ui_settings() {
     echo "to anyone who can reach TCP port 18280 on your network."
     echo "Use only on a trusted private network; this is HTTP, not HTTPS."
     local confirmation
-    read -rp "Type ENABLE LAN to continue: " confirmation
+    xr_read "Type ENABLE LAN to continue: " confirmation
     [[ "$confirmation" == "ENABLE LAN" ]] || { echo "Cancelled."; return 0; }
   fi
   sudo -v || return 1
@@ -578,7 +584,7 @@ uninstall_client() {
     echo "Refusing removal: existing service unit does not look like ours." >&2
     return 1
   fi
-  read -rp "Type UNINSTALL XERABORA to confirm permanent removal: " answer
+  xr_read "Type UNINSTALL XERABORA to confirm permanent removal: " answer
   [[ "$answer" == "UNINSTALL XERABORA" ]] || { echo "Cancelled; nothing removed."; return 0; }
   sudo -v || return 1
   if [[ -f "$unit" ]]; then
@@ -678,7 +684,7 @@ notice_settings() {
   echo "  1) Keep unlocks off the TV"
   echo "  2) Show unlocks on the TV"
   echo "  0) Back"
-  read -rp "Choose: " choice || return 0
+  xr_read "Choose: " choice || return 0
   case "$choice" in
     1) desired=0 ;;
     2) desired=1 ;;
@@ -692,7 +698,7 @@ notice_settings() {
   if systemctl is-active --quiet xerabora.service; then
     running=1
     echo "Finish your current game first. Applying this setting restarts xeRAbora."
-    read -rp "Save and restart xeRAbora now? [y/N]: " choice || return 0
+    xr_read "Save and restart xeRAbora now? [y/N]: " choice || return 0
     [[ "$choice" =~ ^[Yy]$ ]] || { echo "Cancelled."; return 0; }
     sudo -v || return 1
     # Stop first so shutdown cannot overwrite the newly saved preference.
@@ -736,15 +742,15 @@ advanced_menu() {
     echo "  9) Uninstall and remove local account data"
     echo "  0) Back"
     xr_draw_footer
-    read -rp "Choose: " choice || return 0
+    xr_read "Choose: " choice || return 0
     case "$choice" in
-      1) set_api_key; xr_pause ;; 2) test_api; xr_pause ;;
-      3) doctor; xr_pause ;; 4) login; xr_pause ;;
+      1) xr_run "Web API key" set_api_key ;; 2) xr_run "Test Web API" test_api ;;
+      3) xr_run "Network diagnostics" doctor ;; 4) xr_run "Legacy login" login ;;
       5) web_ui_settings; xr_pause ;; 6) configure_service_startup; xr_pause ;;
-      7) show_elf_download || true; xr_pause ;;
-      8) bash "$SCRIPT_DIR/rollback.sh" || true; xr_pause ;;
+      7) xr_run "Download PS2 ELF" show_elf_download ;;
+      8) xr_run "Rollback" bash "$SCRIPT_DIR/rollback.sh" ;;
       9) uninstall_client; xr_pause ;; 0) return ;;
-      *) echo "Invalid choice"; xr_pause ;;
+      "") continue ;; *) echo "Invalid choice"; xr_pause ;;
     esac
   done
 }
@@ -758,12 +764,12 @@ service_controls() {
     echo "  4) Restart"
     echo "  0) Back"
     xr_draw_footer
-    read -rp "Choose: " choice || return 0
+    xr_read "Choose: " choice || return 0
     case "$choice" in
-      1) systemctl --no-pager status xerabora.service || true; xr_pause ;;
-      2) sudo systemctl start xerabora.service; xr_pause ;;
-      3) sudo systemctl stop xerabora.service; xr_pause ;;
-      4) sudo systemctl restart xerabora.service; xr_pause ;;
+      1) xr_run "Service status" systemctl --no-pager status xerabora.service ;;
+      2) xr_operation "Service / start"; if sudo systemctl start xerabora.service; then echo "[OK] Service command completed."; else echo "[ERROR] Service command failed."; fi; systemctl is-active xerabora.service || true; xr_pause ;;
+      3) xr_operation "Service / stop"; if sudo systemctl stop xerabora.service; then echo "[OK] Service command completed."; else echo "[ERROR] Service command failed."; fi; systemctl is-active xerabora.service || true; xr_pause ;;
+      4) xr_operation "Service / restart"; if sudo systemctl restart xerabora.service; then echo "[OK] Service command completed."; else echo "[ERROR] Service command failed."; fi; systemctl is-active xerabora.service || true; xr_pause ;;
       0) return ;; *) echo "Invalid choice"; xr_pause ;;
     esac
   done
@@ -790,18 +796,18 @@ menu() {
     echo "  0) Exit"
     echo
     xr_draw_footer
-    read -rp "Choose: " choice || break
+    xr_read "Choose: " choice || break
     case "$choice" in
       1) bash "$SCRIPT_DIR/profiles.sh" switch; xr_pause ;;
       2) bash "$SCRIPT_DIR/profiles.sh" menu ;;
-      3) xr_follow_log; xr_pause ;;
+      3) xr_operation "Game and achievement log"; xr_follow_log; xr_pause ;;
       4) service_controls ;;
-      5) check_version || true; install_client; xr_pause; release_note="$(release_status_line)" ;;
-      6) safe_source_update; xr_pause ;;
+      5) xr_operation "Check / install upstream release"; install_client; xr_pause; release_note="$(release_status_line)" ;;
+      6) xr_operation "Update manager scripts"; safe_source_update; xr_pause ;;
       7) advanced_menu ;;
-      8) python3 "$SCRIPT_DIR/memcard.py" menu; xr_pause ;;
+      8) python3 "$SCRIPT_DIR/memcard.py" menu ;;
       9) notice_settings || true; xr_pause ;;
-      0|q|Q) break ;; *) echo "Invalid choice"; xr_pause ;;
+      0|q|Q) break ;; "") continue ;; *) echo "Invalid choice"; xr_pause ;;
     esac
   done
 }
