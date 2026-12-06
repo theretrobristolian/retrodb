@@ -571,9 +571,14 @@ def homepage(request: Request, db: Session = Depends(get_session)):
             achievements[slug] += int(count)
     groups = {}
     for p, count in platforms:
-        groups.setdefault(p.manufacturer or "Other", []).append((p, count))
+        maker = (p.manufacturer or "Other").strip()
+        if p.slug in {"atomiswave", "model2", "model3", "naomi", "naomi2", "model1"}:
+            maker = "Arcade"
+        elif maker.casefold().startswith("sony"):
+            maker = "Sony"
+        groups.setdefault(maker, []).append((p, count))
     sections = []
-    for maker, systems in sorted(groups.items(), key=lambda pair: (-sum(n for _, n in pair[1]), pair[0])):
+    for maker, systems in sorted(groups.items(), key=lambda pair: (pair[0] == "Arcade", -sum(n for _, n in pair[1]), pair[0])):
         subtotal = sum(n for _, n in systems)
         cards = []
         for p, count in sorted(systems, key=lambda pair: (pair[0].release_date is None, str(pair[0].release_date or ""), pair[0].name)):
@@ -585,7 +590,7 @@ def homepage(request: Request, db: Session = Depends(get_session)):
                          f'<strong>{escape(p.name)}</strong><span class="dash-count">{count:,} entries</span>'
                          f'{badge}<span class="dash-arrow" aria-hidden="true">↗</span></a>')
         sections.append(f'<section class="dash-maker"><div class="dash-head"><h3>{escape(maker)}</h3>'
-                        f'<span class="muted">{len(systems)} systems · {subtotal:,} entries</span></div>'
+                        f'<span class="muted">{len(systems)} {"system" if len(systems) == 1 else "systems"} · {subtotal:,} entries</span></div>'
                         f'<div class="dash-grid">{"".join(cards)}</div></section>')
     try:
         mounts = Path("/proc/mounts").read_text(encoding="utf-8")
@@ -604,7 +609,7 @@ def homepage(request: Request, db: Session = Depends(get_session)):
 <div class="dash-actions"><a class="btn" href="/library">Browse library →</a><a class="btn secondary" href="/consoles">Explore systems →</a></div></div>
 <div class="dash-metrics">
 <div class="card"><span class="label">Playable entries</span><div class="metric">{total:,}</div><span class="muted">Games &amp; disc entries</span></div>
-<div class="card"><span class="label">Systems</span><div class="metric">{len(platforms)}</div><span class="muted">{len(groups)} manufacturers</span></div>
+<div class="card"><span class="label">Systems</span><div class="metric">{len(platforms)}</div><span class="muted">{len(groups)} collection groups</span></div>
 <div class="card"><span class="label">Achievement-ready entries</span><div class="metric achievement">{sum(achievements.values()):,}</div><span class="muted">Verified matches with achievement sets</span></div></div>
 <div class="dash-head dash-main"><h2>Your systems</h2><a href="/consoles">Hardware catalogue →</a></div>
 {"".join(sections) or '<p class="muted">No active library entries yet.</p>'}
