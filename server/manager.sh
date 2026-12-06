@@ -437,6 +437,7 @@ export_csv() {
   # One ordered registry for the standalone platform audit handlers.
   # Future settings can supply enabled slugs here without changing handlers.
   local platforms=(
+    'Sega|Game Gear|roms/sega/gamegear|gamegear_audit|RetroDB-Sega-Game Gear-Audit.csv|'
     'Sega|SG-1000|roms/sega/sg1000|sg1000_audit|RetroDB-Sega-SG-1000-Audit.csv|sg1000_csv'
     'Sega|Mega CD|roms/sega/megacd|megacd_audit|RetroDB-Sega-Mega-CD.csv|cd_csv'
     'Sega|32X|roms/sega/32x|sega32x_audit|RetroDB-Sega-32X-Audit.csv|x32_csv'
@@ -1288,6 +1289,133 @@ sega32x_audit() {
   echo "[READY] $report"
   echo '[READY] Sega 32X games published at /library/sega-32x and /consoles'
   echo '[INFO] Read-only: no ZIP files renamed, replaced or edited.'
+}
+
+gamegear_audit() {
+  local root="$MOUNT/roms/sega/gamegear"
+  local catalogue="/var/cache/retrodb/providers/retroachievements/gamegear.json"
+  local report="$HOME/retrodb-exports/RetroDB-Sega-Game Gear-Audit.csv"
+  echo '[CHECK] Read-only Sega Game Gear ROM inventory / RetroAchievements compatibility'
+  if ! sudo test -d "$root"; then
+    echo "[ERROR] Sega Game Gear folder not found: $root" >&2
+    echo '[INFO] Check the RetroNAS ROM layout; no files were changed.'
+    return 1
+  fi
+  if ! sudo test -r /etc/retrodb/retrodb.env; then
+    echo '[ERROR] Missing RetroDB RetroAchievements credentials config.' >&2
+    return 1
+  fi
+  # The service account may not traverse the invoking user's home checkout.
+  # Always load the deployed backend from /opt/retrodb, as other RA actions do.
+  if ! sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+      -c 'from retrodb.cli import main; import retrodb.cli as cli; assert "ra-sync-gamegear" in __import__("inspect").getsource(cli.main)'; then
+    echo '[ERROR] Deployed backend does not yet contain the Sega Game Gear audit command.' >&2
+    echo '[NEXT] From your checkout run: sudo bash server/deploy.sh' >&2
+    echo '[INFO] Deployment restarts the RetroDB service; plan accordingly.' >&2
+    return 1
+  fi
+  # Cache as service user, same as the existing RA sync. Does not sync PS1/PS2.
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-gamegear || return 1
+  # The service-owned cache may be 0750 and invisible to the invoking user.
+  # Use privileged existence/read checks as with the other RA catalogue audits.
+  if ! sudo test -r "$catalogue"; then
+    echo "[ERROR] Sega Game Gear RA catalogue unavailable to the audit: $catalogue" >&2
+    echo '[NEXT] Inspect its location with: sudo ls -l /var/cache/retrodb/providers/retroachievements/gamegear.json' >&2
+    return 1
+  fi
+  mkdir -p "$HOME/retrodb-exports" || return 1
+  local dat_args=()
+  if sudo test -r /var/cache/retrodb/providers/nointro/gamegear.dat; then
+    dat_args=(--no-intro /var/cache/retrodb/providers/nointro/gamegear.dat)
+  else
+    echo "[INFO] Optional No-Intro DAT missing; RA hash audit only."
+  fi
+  ( umask 077; sudo python3 "$HERE/report_gamegear_audit.py" \
+      --root "$root" --ra-catalogue "$catalogue" \
+      --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
+      "${dat_args[@]}" --output "$report" ) || return 1
+  # Fetch release names for exact local matches via the service-owned cache.
+  local naming_stage="/var/lib/retrodb/reports/gamegear-naming.csv"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$naming_stage" || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-gamegear --audit "$naming_stage" || { sudo rm -f "$naming_stage"; return 1; }
+  sudo rm -f "$naming_stage"
+  ( umask 077; sudo python3 "$HERE/report_gamegear_audit.py" \
+      --root "$root" --ra-catalogue "$catalogue" \
+      --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
+      "${dat_args[@]}" --output "$report" ) || return 1
+  sudo chown "$(id -un):$(id -gn)" "$report" || return 1
+  chmod 0600 "$report" || return 1
+  # Stage under the service account: it cannot read $HOME directly.
+  local staged="/var/lib/retrodb/reports/gamegear-portal-sync.csv"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local sync_status=0
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.gamegear_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+  sudo rm -f "$staged"
+  if [[ "$sync_status" -ne 0 ]]; then
+    echo '[ERROR] Sega Game Gear CSV was generated, but the website database was not updated.' >&2
+    echo '[INFO] The ROM collection remains unchanged.' >&2
+    return "$sync_status"
+  fi
+  echo "[READY] $report"
+  echo '[READY] Sega Game Gear games published at /library/gamegear and /consoles'
+  echo '[INFO] Read-only: no ROM files renamed, replaced or edited.'
+}
+
+gamegear_rename() {
+  local root="$MOUNT/roms/sega/gamegear"
+  local catalogue="/var/cache/retrodb/providers/retroachievements/gamegear.json"
+  local hashes="/var/cache/retrodb/providers/retroachievements/games"
+  local rwroot="$PILOT_ROOT/roms/sega/gamegear"
+  local source answer journal result=0
+
+  sudo test -d "$root" || { echo '[STOP] Sega GAME GEAR directory missing; mount RetroNAS first.'; return 1; }
+  sudo test -r "$catalogue" || {
+    echo '[INFO] The GAME GEAR RA catalogue is missing; auditing first.'
+    gamegear_audit || return 1
+  }
+  echo '[PREVIEW] Exact hash-backed release filenames; existing alphabetical folders preserved.'
+  echo '[INFO] ROM bytes are unchanged. Unverified names are left for review.'
+  sudo python3 "$HERE/gamegear_rename.py" preview \
+    --root "$root" --ra-catalogue "$catalogue" \
+    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gamegear.dat || return 1
+  echo
+  prompt_read 'Type RENAME GAME GEAR to apply eligible ROM-only renames (Enter cancels): ' answer
+  [[ "$answer" == "RENAME GAME GEAR" ]] || { echo 'Cancelled; no changes made.'; return 0; }
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then
+    echo '[STOP] Temporary writable RetroNAS mount already active; do not proceed.'
+    return 1
+  fi
+  mkdir -p -m 0700 "$HOME/retrodb-exports/gamegear-rename-journals" || return 1
+  journal="$HOME/retrodb-exports/gamegear-rename-journals/rename-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.json"
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  sudo python3 "$HERE/gamegear_rename.py" apply \
+    --root "$rwroot" --ra-catalogue "$catalogue" \
+    --ra-hashes-dir "$hashes" --journal "$journal" --confirm "RENAME GAME GEAR" || result=$?
+  sudo umount "$PILOT_ROOT" || {
+    echo '[WARNING] Temporary writable mount remains active! Unmount it before retrying.'
+    return 1
+  }
+  (( result == 0 )) || {
+    echo "[STOP] Rename failed or was interrupted. Inspect journal (if created): $journal"
+    return "$result"
+  }
+  if sudo test -f "$journal"; then
+    sudo chown "$(id -un):$(id -gn)" "$journal" || return 1
+    chmod 0600 "$journal" || return 1
+    echo "[READY] Rename journal: $journal"
+    echo '[NEXT] Re-running GAME GEAR audit to refresh web catalogue paths.'
+    gamegear_audit
+  else
+    echo '[OK] No eligible ROM renames; no journal was necessary.'
+  fi
 }
 
 sg1000_audit() {
@@ -2359,6 +2487,7 @@ rename_menu() {
     echo ' 12) Sega Saturn - Import root ZIPs (verified merge; retain archives)'
     echo ' 13) Sega Dreamcast - Import staged GDI/CHD releases (preview first)'
     echo ' 14) Microsoft Xbox - Convert extracted z-files folders to XISO (temporary)'
+    echo ' 15) Sega Game Gear - Exact hash-backed ROM names (preview first)'
     echo '  0) Back to main menu'
     echo
     prompt_read 'Platform: ' platform_choice || return 0
@@ -2377,6 +2506,7 @@ rename_menu() {
       12) run saturn_import ;;
       13) run dreamcast_import ;;
       14) run xbox_import_folders ;;
+      15) run gamegear_rename ;;
       0|q|Q) return 0 ;;
       '') continue ;;
       *) echo 'Invalid option.' ;;
@@ -2431,6 +2561,8 @@ case "${1:-menu}" in
   wii-metadata-export) wii_metadata_export "${@:2}" ;;
   wii-art) wii_art ;;
   sg1000-audit) sg1000_audit ;;
+  gamegear-audit) gamegear_audit ;;
+  gamegear-rename) gamegear_rename ;;
   saturn-audit) saturn_audit "${@:2}" ;;
   atomiswave-audit) atomiswave_audit "${@:2}" ;;
   model2-audit) model2_audit "${@:2}" ;;
