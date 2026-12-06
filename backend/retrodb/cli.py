@@ -70,6 +70,9 @@ def main() -> int:
     sync_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
     sync32_parser = subparsers.add_parser("ra-sync-32x", help="cache official Sega 32X hashes")
     sync32_parser.add_argument("--force", action="store_true", help="ignore fresh cache")
+    gg = subparsers.add_parser("ra-sync-gamegear", help="cache official Game Gear hashes")
+    gg.add_argument("--force", action="store_true")
+    gg.add_argument("--audit", type=Path, help="fetch exact matched release filenames")
     sync_sg_parser = subparsers.add_parser("ra-sync-sg1000", help="cache official SG-1000 hashes")
     sync_sg_parser.add_argument("--force", action="store_true")
     sync_wii_parser = subparsers.add_parser("ra-sync-wii", help="cache official Nintendo Wii RA catalogue")
@@ -228,6 +231,7 @@ def main() -> int:
         print("[+] Synchronising RetroAchievements catalogues (cache-first)...")
         for slug, system_id, system_name in (
             (("sega-32x", 10, "Sega 32X"),) if args.command == "ra-sync-32x"
+            else (("gamegear", 15, "Game Gear"),) if args.command == "ra-sync-gamegear"
             else (("sg1000", 33, "SG-1000"),) if args.command == "ra-sync-sg1000"
             else (("wii", 19, "Nintendo Wii"),) if args.command == "ra-sync-wii"
             else (("megacd", 9, "Sega CD"),) if args.command == "ra-sync-megacd"
@@ -255,6 +259,18 @@ def main() -> int:
                 f"[OK] {system_name}: {result.games} games, "
                 f"{result.hashes} hashes ({source})."
             )
+        if args.command == "ra-sync-gamegear" and args.audit:
+            import csv
+            with args.audit.open(newline="", encoding="utf-8-sig") as handle:
+                ids = sorted({int(row["ra_game_id"]) for row in csv.DictReader(handle)
+                              if row.get("ra_game_id", "").isdigit()})
+            failures = 0
+            for game_id in ids:
+                try:
+                    client.get_game_hashes(game_id, force=args.force)
+                except RetroAchievementsError:
+                    failures += 1
+            print(f"[INFO] Game Gear release descriptions: {len(ids)-failures}/{len(ids)} available.")
         if args.command == "ra-sync-saturn" and args.audit:
             import csv
             with args.audit.open(newline="", encoding="utf-8-sig") as handle:
