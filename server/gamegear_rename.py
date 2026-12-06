@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+from rename_preview import show
 
 from report_gamegear_audit import audit, enrich_names, rom_hash
 
@@ -112,12 +113,7 @@ def main():
         p.error("Explicit confirmation and journal required")
     rows = plan(a.root, a.ra_catalogue, a.ra_hashes_dir, a.no_intro)
     counts = Counter(x["status"] for x in rows)
-    for row in rows:
-        if row["status"] == "RENAME":
-            print("[PROPOSED]", row["source"], "->", row["target"])
-        elif row["status"] == "REVIEW":
-            print("[REVIEW]", row["source"], "|", row["reason"])
-    print(f"[SUMMARY] {len(rows)} ROMs | {counts['VALID']} unchanged | {counts['RENAME']} proposed | {counts['REVIEW']} review")
+    show(rows, a.action)
     if a.action == "preview" and not counts["RENAME"]:
         raise SystemExit(3)
     if a.action == "apply":
