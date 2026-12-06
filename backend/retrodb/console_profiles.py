@@ -583,3 +583,16 @@ PROFILES["gamegear"] = {
     "guides": ["Keep alphabetical folders intact", "Verify ROM MD5 against No-Intro and RetroAchievements"]
 }
 HARDWARE_NAMES["gamegear"] = "Sega Game Gear"
+
+PROFILES["master-system"] = {
+    "uk": "1987", "jp": "20 October 1985 (Mark III); Master System 1987", "us": "1986",
+    "generation": "Third", "predecessor": "sg1000", "successor": "mega-drive",
+    "overview": "Sega's 8-bit home console, derived from the Japanese Mark III. RetroDB recursively indexes raw .sms ROMs and verifies registered RetroAchievements hashes.",
+    "cpu": "Zilog Z80-compatible processor (~3.58 MHz)",
+    "memory": "8 KiB RAM; 16 KiB VRAM",
+    "media": "Cartridges and Sega Cards (supported models)",
+    "video": "Typically 256 × 192 pixels",
+    "audio": "SN76489-compatible PSG; optional FM audio on supported Japanese hardware",
+    "revisions": "Mark III, Master System, Master System II",
+    "guides": ["Keep alphabetical folders intact", "Verify exact ROM MD5 against No-Intro and RetroAchievements"]
+}
