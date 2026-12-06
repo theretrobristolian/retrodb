@@ -26,7 +26,7 @@ FIELDS = [
     "ra_title", "ra_achievements", "suggested_ra_game_id",
     "suggested_ra_title", "suggested_release", "suggested_region",
     "classification", "duplicate_of", "canonical_name", "suggestion_evidence", "local_verified_variant",
-    "ra_supported_md5", "reason",
+    "ra_supported_md5", "reason", "dat_status", "dat_name",
 ]
 
 def title_key(title):
@@ -260,26 +260,47 @@ def audit(root, catalogue, hash_dir=None):
             seen.setdefault(md5, row["relative_path"])
     return rows
 
-def enrich_names(rows, dat=None, hash_dir=None):
+def dat_index(dat):
+    tree = ET.parse(dat).getroot()
+    header = tree.find("header")
+    label = " ".join(header.findtext(k, "") for k in ("name", "description")) if header is not None else ""
+    if "game gear" not in label.casefold() and "gamegear" not in label.casefold():
+        raise ValueError("DAT header does not identify Sega Game Gear")
+    by_md5 = defaultdict(set)
+    for game in tree:
+        if game.tag not in ("game", "machine"):
+            continue
+        for rom in game.findall("rom"):
+            md5 = rom.get("md5", "")
+            name = game.get("name", "")
+            if HASH.fullmatch(md5) and name and rom.get("name", "").lower().endswith(".gg"):
+                by_md5[md5.lower()].add(name)
+    if not by_md5:
+        raise ValueError("No Game Gear ROM MD5 entries in DAT")
+    return by_md5
+
+
+def enrich_names(rows, dat=None, hash_dir=None, quiet=False):
+    for row in rows:
+        row["dat_status"] = "NOT_CHECKED"
+        row["dat_name"] = ""
     if dat:
-        by_md5 = defaultdict(list)
-        for game in ET.parse(dat).getroot():
-            if game.tag not in ("game", "machine"):
-                continue
-            for rom in game.findall("rom"):
-                if rom.get("md5"):
-                    by_md5[rom.get("md5").lower()].append(game.get("name", ""))
+        by_md5 = dat_index(dat)
         for row in rows:
-            matches = set(by_md5.get(row["ra_md5"], []))
+            matches = by_md5.get(row["ra_md5"], set())
+            row["dat_status"] = "EXACT" if len(matches) == 1 else "AMBIGUOUS" if matches else "UNMATCHED" if row["ra_md5"] else "NOT_HASHED"
             if len(matches) == 1:
-                name = matches.pop()
+                name = next(iter(matches))
+                row["dat_name"] = name
                 row["display_title"] = filename_title(name + ".gg")
                 row["title_source"] = "No-Intro MD5"
                 row["region"] = filename_region(name)
-                if row["classification"] == "Unclassified":
-                    row["classification"] = "DAT verified (review type)"
                 row["canonical_name"] = name
-        print(f"[INFO] DAT hash coverage: {len(set(by_md5) & {r['ra_md5'] for r in rows})}/{len(by_md5)} distinct DAT MD5s (all releases)")
+                row["suggestion_evidence"] = "No-Intro exact ROM MD5"
+        if not quiet:
+            counts = Counter(row["dat_status"] for row in rows)
+            print(f"[DAT] Local ROMs: {counts['EXACT']} verified | {counts['UNMATCHED']} unmatched | {counts['AMBIGUOUS']} ambiguous | {counts['NOT_HASHED']} not hashed")
+            print(f"[DAT] Verified without exact RA match: {sum(row['dat_status'] == 'EXACT' and not row['ra_game_id'] for row in rows)}")
     for row in rows:
         if row["canonical_name"] or not row["ra_game_id"]:
             continue
@@ -298,14 +319,22 @@ def main():
     parser.add_argument("--ra-hashes-dir", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--no-intro", type=Path)
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--enrich-existing", action="store_true", help="Enrich the just-generated CSV without rereading ROM bytes")
     args = parser.parse_args()
-    rows = audit(args.root, args.ra_catalogue, args.ra_hashes_dir)
-    enrich_names(rows, args.no_intro, args.ra_hashes_dir)
+    if args.enrich_existing:
+        with args.output.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+    else:
+        rows = audit(args.root, args.ra_catalogue, args.ra_hashes_dir)
+    enrich_names(rows, args.no_intro, args.ra_hashes_dir, quiet=args.quiet)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
+    if args.quiet:
+        return
     print(f"[OK] Sega Game Gear: audited {len(rows)} ROMs -> {args.output}")
     for state, count in sorted(Counter(row["status"] for row in rows).items()):
         print(f"  {state}: {count}")
