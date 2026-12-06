@@ -566,14 +566,18 @@ from sqlalchemy.orm import Session
 from retrodb.cli import load_environment_file
 from retrodb.database import get_engine
 from retrodb.web_ui import platform_counts
+from retrodb.models import LibraryItem
+from sqlalchemy import select, func
 
 load_environment_file(Path("/etc/retrodb/retrodb.env"))
 completed = set(sys.argv[1:])
 with Session(get_engine()) as db:
     rows = [(p.slug, p.name, int(count)) for p, count in platform_counts(db)]
+    raw = db.scalar(select(func.count(LibraryItem.id)).where(LibraryItem.is_missing.is_(False))) or 0
 populated = [(slug, name, count) for slug, name, count in rows if count]
 missing = [(name, count) for slug, name, count in populated if slug not in completed]
-print(f"  Indexed entries: {sum(count for _, _, count in populated):,}")
+print(f"  Indexed playable entries: {sum(count for _, _, count in populated):,}")
+print(f"  Active inventory rows: {raw:,} (includes non-playable PS1 track files)")
 print(f"  Populated systems audited: {sum(slug in completed for slug, _, _ in populated)}/{len(populated)}")
 for name, count in missing:
     print(f"  [NOT AUDITED] {name}: {count:,} indexed entries")
@@ -585,6 +589,21 @@ PY
     printf '\n[INCOMPLETE] Dashboard reconciliation failed or populated systems were not audited.\n' >&2
     return "$reconcile_rc"
   fi
+  audit_section "Database housekeeping"
+  local cleanup_journal="/var/lib/retrodb/reports/housekeeping-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.json"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python - "$MOUNT" "$cleanup_journal" "${AUDIT_COMPLETED_SLUGS[@]}" <<'PY' || return 1
+import sys
+from pathlib import Path
+from sqlalchemy.orm import Session
+from retrodb.cli import load_environment_file
+from retrodb.database import get_engine
+from retrodb.library_housekeeping import prune
+load_environment_file(Path("/etc/retrodb/retrodb.env"))
+with Session(get_engine()) as db:
+    prune(db, Path(sys.argv[1]), set(sys.argv[3:]), Path(sys.argv[2]), apply=True)
+PY
+  printf '  Total elapsed: %ss\n' "$((SECONDS-audit_started))"
   printf '\n[COMPLETE] Collection audit and workbook ready. ROMs remained read-only.\n'
 )
 
