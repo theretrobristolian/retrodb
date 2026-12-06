@@ -315,7 +315,7 @@ def disc_region(serial: str, platform_slug: str | None) -> tuple[str, str]:
         if prefix in ("ULJS", "ULJM", "UCJS", "UCJM", "NPJH", "NPJQ"):
             return ("🇯🇵", "Japan (disc prefix)")
         return ("🌐", "Region unknown")
-    if platform_slug in ("sega-32x", "sg1000", "gamegear", "megacd", "saturn", "dreamcast", "gamecube"):
+    if platform_slug in ("sega-32x", "sg1000", "gamegear", "master-system", "megacd", "saturn", "dreamcast", "gamecube"):
         # Region labels are filename claims, not proof of RA compatibility.
         regions = sega32x_regions(serial)
         if not regions:
@@ -522,7 +522,7 @@ def ra_supported(item: LibraryItem, slug: str | None = None) -> bool:
     """Gold means a matched disc AND a confirmed nonempty achievement set."""
     if not item.ra_game_id or (item.ra_match_status or "").lower() != "matched":
         return False
-    if slug not in ("playstation", "playstation-2", "playstation-portable", "sega-32x", "sg1000", "gamegear", "megacd", "saturn", "dreamcast", "gamecube"):
+    if slug not in ("playstation", "playstation-2", "playstation-portable", "sega-32x", "sg1000", "gamegear", "master-system", "megacd", "saturn", "dreamcast", "gamecube"):
         return False
     path = RA_CACHE / f"{slug}.json"
     try:
@@ -736,8 +736,8 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     for item in items:
         disc = disc_id(item)
         supported = ra_supported(item, item_slug(item))
-        region_flag, region_label = disc_region(item.filename if item_slug(item) in ("sega-32x", "sg1000", "gamegear", "megacd", "saturn", "dreamcast", "gamecube") else disc, item_slug(item))
-        badge = sega32x_ra_label(item, supported) if item_slug(item) == "sega-32x" else ('Verified RetroAchievements hash and achievement set' if supported else ('Registered hash; no achievement set' if item_slug(item) in ('sg1000', 'gamegear', 'megacd', 'saturn', 'dreamcast', 'gamecube') and item.ra_game_id and item.ra_match_status == 'matched' else 'No verified RetroAchievements match: ' + (item.ra_match_status or 'unknown')))
+        region_flag, region_label = disc_region(item.filename if item_slug(item) in ("sega-32x", "sg1000", "gamegear", "master-system", "megacd", "saturn", "dreamcast", "gamecube") else disc, item_slug(item))
+        badge = sega32x_ra_label(item, supported) if item_slug(item) == "sega-32x" else ('Verified RetroAchievements hash and achievement set' if supported else ('Registered hash; no achievement set' if item_slug(item) in ('sg1000', 'gamegear', 'master-system', 'megacd', 'saturn', 'dreamcast', 'gamecube') and item.ra_game_id and item.ra_match_status == 'matched' else 'No verified RetroAchievements match: ' + (item.ra_match_status or 'unknown')))
         disc_cell = ('<span class="pill serial" title="Release type inferred from filename and RA catalogue">' +
                      escape(sega32x_type(item.filename, item.ra_game_title or "")) + '</span>') if item_slug(item) == "sega-32x" else ('<span class="pill serial">' + escape(disc) + '</span>' if disc else '—')
         if item_slug(item) == "sega-32x" and sega32x_soft_pass(item):
@@ -748,7 +748,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
             ra_cell = ('<span class="ra-icon ' + ('yes' if supported else 'no') +
                        '" role="img" aria-label="' + escape(badge, quote=True) +
                        '" title="' + escape(badge, quote=True) + '">🏆</span>')
-        if item_slug(item) in ("sg1000", "gamegear"):
+        if item_slug(item) in ("sg1000", "gamegear", "master-system"):
             release_type = (item.ra_hash_error or "Type: Unknown").split(";", 1)[0].removeprefix("Type: ")
             disc_cell = '<span class="pill">' + escape(release_type) + '</span>'
         if item_slug(item) == "saturn":
@@ -1060,7 +1060,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
             pass
     local_hash = (item.ra_hash or "").strip().lower()
     hash_panel = ""
-    if slug in ("playstation", "playstation-2", "playstation-portable", "sega-32x", "sg1000", "gamegear", "megacd", "saturn", "dreamcast", "gamecube", "wii"):
+    if slug in ("playstation", "playstation-2", "playstation-portable", "sega-32x", "sg1000", "gamegear", "master-system", "megacd", "saturn", "dreamcast", "gamecube", "wii"):
         valid_hash = bool(re.fullmatch(r"[0-9a-f]{32}", local_hash))
         if valid_hash:
             hash_panel = (
@@ -1236,7 +1236,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                         f'{detail("Region", disc_region(disc_id(item), platform.slug)[0] + " " + disc_region(disc_id(item), platform.slug)[1]) if platform and platform.slug in ("playstation-3", "wii") else ""}'
                         f'{detail("RA result", sega32x_ra_label(item, ra_supported(item, "sega-32x"))) if platform and platform.slug == "sega-32x" else ""}'
                         f'{detail("RA result", "Wii disc identified; RA title candidate only — disc hash not verified") if platform and platform.slug == "wii" else ""}'
-                        f'{detail("Audit details", item.ra_hash_error) if platform and platform.slug in ("sega-32x", "sg1000", "gamegear", "wii", "megacd", "saturn", "dreamcast", "gamecube", "xbox", "atomiswave", "model2", "model3") else ""}'
+                        f'{detail("Audit details", item.ra_hash_error) if platform and platform.slug in ("sega-32x", "sg1000", "gamegear", "master-system", "wii", "megacd", "saturn", "dreamcast", "gamecube", "xbox", "atomiswave", "model2", "model3") else ""}'
                         f'<details class="technical-details"><summary>File and collection details</summary>{technical}</details></section>')
     online_section = (f'<section class="card"><h2>Online compatibility</h2>{online_panel}</section>' if online else "")
     ra_link = (f'<a href="https://retroachievements.org/game/{int(item.ra_game_id)}"'
