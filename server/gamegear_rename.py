@@ -118,6 +118,8 @@ def main():
         elif row["status"] == "REVIEW":
             print("[REVIEW]", row["source"], "|", row["reason"])
     print(f"[SUMMARY] {len(rows)} ROMs | {counts['VALID']} unchanged | {counts['RENAME']} proposed | {counts['REVIEW']} review")
+    if a.action == "preview" and not counts["RENAME"]:
+        raise SystemExit(3)
     if a.action == "apply":
         print(f"[OK] Renamed {apply(a.root, rows, a.journal)} ROMs. Alphabetical folders retained.")
 
