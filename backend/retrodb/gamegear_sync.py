@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from retrodb.cli import load_environment_file
 from retrodb.database import get_engine
 from retrodb.models import CollectionSource, LibraryItem, Platform
+from retrodb.rom_reconcile import reconcile
 
 ACCEPTED = {
     "EXACT_RA", "EXACT_NO_SET", "SOFT_PASS_VARIANT",
@@ -76,14 +77,19 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
                                 release_date=date(1990, 10, 6))
             session.add(platform)
             session.flush()
+        by_path = reconcile(session, source.id, platform.id, mount_root, ROOT_RELATIVE, records, paths, stat_map)
         seen = set()
         for row, relative in zip(records, paths):
             db_path = (ROOT_RELATIVE / relative).as_posix()
             seen.add(db_path)
             stat = stat_map[relative]
-            item = session.scalar(select(LibraryItem).where(
-                LibraryItem.source_id == source.id,
-                LibraryItem.relative_path == db_path))
+            item = by_path.get(db_path)
+            if item is None:
+                item = session.scalar(select(LibraryItem).where(
+                    LibraryItem.source_id == source.id,
+                    LibraryItem.relative_path == db_path))
+                if item is not None and item.platform_id != platform.id:
+                    raise ValueError("ROM path belongs to another platform")
             if item is None:
                 item = LibraryItem(source_id=source.id, platform_id=platform.id,
                                    relative_path=db_path, filename=row["filename"],
