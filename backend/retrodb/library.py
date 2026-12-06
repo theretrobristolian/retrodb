@@ -108,7 +108,9 @@ def scan_retronas(session: Session, root: Path) -> ScanSummary:
             session.flush()
         if not summary.exists:
             continue
-        for directory, directory_names, filenames in os.walk(scan_root, followlinks=False):
+        def fail_walk(error):
+            raise LibraryScanError(f"Collection traversal failed: {error}") from error
+        for directory, directory_names, filenames in os.walk(scan_root, followlinks=False, onerror=fail_walk):
             directory_path = Path(directory)
             directory_names[:] = [name for name in directory_names if not (directory_path / name).is_symlink()]
             for filename in filenames:
@@ -124,9 +126,8 @@ def scan_retronas(session: Session, root: Path) -> ScanSummary:
                     continue
                 try:
                     stat = path.stat(follow_symlinks=False)
-                except OSError:
-                    summary.skipped_other += 1
-                    continue
+                except OSError as error:
+                    raise LibraryScanError(f"Cannot stat collection file: {path}: {error}") from error
                 if path.is_symlink() or not path.is_file():
                     summary.skipped_other += 1
                     continue
@@ -158,6 +159,11 @@ def scan_retronas(session: Session, root: Path) -> ScanSummary:
                 summary.extensions[extension.lstrip(".")] += 1
                 summary.folders[_top_folder(path, scan_root)] += 1
                 summary.folder_bytes[_top_folder(path, scan_root)] += stat.st_size
+        if not summary.files:
+            # Empty or incorrectly mounted platform must not invalidate a populated library.
+            continue
+        if not os.path.ismount(root):
+            raise LibraryScanError("RetroNAS mount disappeared during inventory")
         result = session.execute(update(LibraryItem).where(
             LibraryItem.source_id == source.id,
             LibraryItem.platform_id == platform.id,
