@@ -103,12 +103,15 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
             # Only official exact hashes get a verified RA ID / gold badge.
             item.ra_game_id = int(row["ra_game_id"]) if status.startswith("EXACT_") and row["ra_game_id"].isdigit() else None
             item.ra_game_title = (row["ra_title"] if item.ra_game_id else
-                                  row.get("suggested_ra_title") or row["display_title"] or None)
+                                  row["display_title"] or row.get("suggested_ra_title") or None)
             item.ra_match_status = ("matched" if item.ra_game_id else
                                     "review" if status in ("SOFT_PASS_VARIANT", "ALTERNATIVE_REVIEW",
                                                            "NO_SET_CANDIDATE", "AMBIGUOUS_TITLE", "REVIEW")
                                     else "unmatched")
             detail = "Type: " + (row.get("classification") or "Unknown") + "; " + (row.get("reason") or "")
+            detail += "; No-Intro DAT: " + (row.get("dat_status") or "NOT_CHECKED")
+            if row.get("dat_name"):
+                detail += "; DAT release: " + row["dat_name"]
             if row.get("duplicate_of"):
                 detail += "; Duplicate of: " + row["duplicate_of"]
             if row.get("local_verified_variant"):
