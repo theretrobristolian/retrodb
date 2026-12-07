@@ -12,6 +12,8 @@ import stat
 import struct
 import fcntl
 import tempfile
+import time
+from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
 
 from nointro_cache import DISC_SYSTEMS, ensure, CACHE
@@ -61,19 +63,29 @@ def fingerprint(st):
 
 def digest(path, before):
     md5, sha1 = hashlib.md5(), hashlib.sha1()
+    started = time.monotonic()
+    last = started
+    done = 0
     with path.open("rb") as f:
         if fingerprint(os.fstat(f.fileno())) != fingerprint(before):
             raise ValueError("File changed before hashing")
         while chunk := f.read(4 * 1024 * 1024):
             md5.update(chunk)
             sha1.update(chunk)
+            done += len(chunk)
+            now = time.monotonic()
+            if now - last >= 10:
+                rate = done / max(now - started, 0.001)
+                eta = (before.st_size - done) / max(rate, 1)
+                print(f"[MEDIA] {done / max(before.st_size, 1):.1%} | {rate / 1048576:.1f} MiB/s | {eta:.0f}s remaining (file)", flush=True)
+                last = now
         if fingerprint(os.fstat(f.fileno())) != fingerprint(before):
             raise ValueError("File changed during hashing")
     if fingerprint(path.stat()) != fingerprint(before):
         raise ValueError("File changed during hashing")
     return md5.hexdigest(), sha1.hexdigest()
 
-def verify(mount, platform, output, cache_path, calculate=False):
+def verify(mount, platform, output, cache_path, calculate=False, budget=None):
     if not os.path.ismount(mount):
         raise ValueError("RetroNAS is not mounted")
     root = mount / ROOTS[platform]
@@ -93,6 +105,7 @@ def verify(mount, platform, output, cache_path, calculate=False):
     suffix = DISC_SYSTEMS[platform][1]
     suffixes = (suffix,) if isinstance(suffix, str) else suffix
     counts = Counter()
+    budget = budget if budget is not None else {"remaining": None}
     output.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=output.parent, prefix=".media-", suffix=".csv")
     try:
@@ -128,11 +141,13 @@ def verify(mount, platform, output, cache_path, calculate=False):
                                 and re.fullmatch(r"[0-9a-f]{32}", str(old.get("md5", "")))
                                 and re.fullmatch(r"[0-9a-f]{40}", str(old.get("sha1", "")))):
                                 md5, sha1 = old["md5"], old["sha1"]
-                            elif not calculate:
-                                row.update(status="NOT_HASHED", reason="Run media verification with --hash to read original bytes")
+                            elif not calculate or budget["remaining"] == 0:
+                                row.update(status="NOT_HASHED", reason="Hash limit reached; resume next run" if calculate else "Run media verification with --hash to read original bytes")
                                 md5 = sha1 = ""
                             else:
                                 print(f"[MEDIA] Hashing {rel}", flush=True)
+                                if budget["remaining"] is not None:
+                                    budget["remaining"] -= 1
                                 md5, sha1 = digest(p, st)
                                 cache[rel] = dict(fingerprint=fingerprint(st), md5=md5, sha1=sha1)
                                 atomic_json(cache_path, cache)
@@ -160,7 +175,11 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--platform", choices=["all", *ROOTS], default="all")
     p.add_argument("--hash", action="store_true", help="Read uncached full file bytes; can take considerable time")
+    p.add_argument("--limit", type=int, help="Maximum number of uncached files to hash across this run")
     a = p.parse_args()
+    if a.limit is not None and (not a.hash or a.limit < 1):
+        p.error("--limit requires --hash and a positive integer")
+    budget = {"remaining": a.limit}
     a.output.mkdir(parents=True, exist_ok=True)
     cache_path = a.output / "media-checksums.json"
     failures = 0
@@ -173,13 +192,23 @@ def main():
         summary = {}
         for platform in ROOTS if a.platform == "all" else [a.platform]:
             try:
-                counts = verify(a.mount, platform, a.output / (platform + ".csv"), cache_path, a.hash)
-                summary[platform] = {"counts": counts or {}, "state": "completed" if counts is not None else "skipped"}
+                counts = verify(a.mount, platform, a.output / (platform + ".csv"), cache_path, a.hash, budget)
+                summary[platform] = {"counts": counts or {}, "state": "completed" if counts is not None else "skipped", "checked_at": datetime.now(timezone.utc).isoformat()}
             except (OSError, ValueError, ET.ParseError) as exc:
                 print(f"[MEDIA] {platform}: {exc}; continuing")
-                summary[platform] = {"state": "failed", "reason": str(exc)}
+                summary[platform] = {"state": "failed", "reason": str(exc), "checked_at": datetime.now(timezone.utc).isoformat()}
                 failures += 1
-        atomic_json(a.output / "latest-run.json", {"mode": "full" if a.hash else "lightweight", "platforms": summary})
+        atomic_json(a.output / "latest-run.json", {"mode": "full" if a.hash else "lightweight", "platforms": summary, "checked_at": datetime.now(timezone.utc).isoformat()})
+        # Keep successful platform snapshots when a later run selects only one platform.
+        snapshot_path = a.output / "platform-summary.json"
+        try:
+            snapshots = json.loads(snapshot_path.read_text())
+            if not isinstance(snapshots, dict):
+                snapshots = {}
+        except (OSError, ValueError):
+            snapshots = {}
+        snapshots.update(summary)
+        atomic_json(snapshot_path, snapshots)
         totals = Counter()
         for entry in summary.values():
             totals.update(entry.get("counts", {}))
