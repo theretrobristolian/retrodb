@@ -1348,7 +1348,7 @@ gameboy_audit() {
   fi
   mkdir -p "$HOME/retrodb-exports" || return 1
   local dat_args=()
-  if sudo test -r /var/cache/retrodb/providers/nointro/gameboy.dat; then
+  if sudo python3 "$HERE/nointro_cache.py" gameboy; then
     dat_args=(--no-intro /var/cache/retrodb/providers/nointro/gameboy.dat)
   else
     echo "[INFO] Optional No-Intro DAT missing; RA hash audit only."
@@ -1404,10 +1404,14 @@ gameboy_rename() {
   }
   echo '[PREVIEW] Exact hash-backed release filenames; existing alphabetical folders preserved.'
   echo '[INFO] ROM bytes are unchanged. Unverified names are left for review.'
+  local dat_args=()
+  if sudo python3 "$HERE/nointro_cache.py" gameboy; then
+    dat_args=(--no-intro /var/cache/retrodb/providers/nointro/gameboy.dat)
+  fi
   local preview_status=0
   sudo python3 "$HERE/gameboy_rename.py" preview \
     --root "$root" --ra-catalogue "$catalogue" \
-    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gameboy.dat || preview_status=$?
+    --ra-hashes-dir "$hashes" "${dat_args[@]}" || preview_status=$?
   if [[ "$preview_status" -eq 3 ]]; then echo "[OK] No eligible renames."; return 0; fi
   (( preview_status == 0 )) || return "$preview_status"
   echo
@@ -1425,7 +1429,7 @@ gameboy_rename() {
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
   sudo python3 "$HERE/gameboy_rename.py" apply \
     --root "$rwroot" --ra-catalogue "$catalogue" \
-    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gameboy.dat --journal "$journal" --confirm "RENAME GAME BOY" || result=$?
+    --ra-hashes-dir "$hashes" "${dat_args[@]}" --journal "$journal" --confirm "RENAME GAME BOY" || result=$?
   sudo umount "$PILOT_ROOT" || {
     echo '[WARNING] Temporary writable mount remains active! Unmount it before retrying.'
     return 1
@@ -1481,7 +1485,7 @@ mastersystem_audit() {
   fi
   mkdir -p "$HOME/retrodb-exports" || return 1
   local dat_args=()
-  if sudo test -r /var/cache/retrodb/providers/nointro/mastersystem.dat; then
+  if sudo python3 "$HERE/nointro_cache.py" mastersystem; then
     dat_args=(--no-intro /var/cache/retrodb/providers/nointro/mastersystem.dat)
   else
     echo "[INFO] Optional No-Intro DAT missing; RA hash audit only."
@@ -1537,10 +1541,14 @@ mastersystem_rename() {
   }
   echo '[PREVIEW] Exact hash-backed release filenames; existing alphabetical folders preserved.'
   echo '[INFO] ROM bytes are unchanged. Unverified names are left for review.'
+  local dat_args=()
+  if sudo python3 "$HERE/nointro_cache.py" mastersystem; then
+    dat_args=(--no-intro /var/cache/retrodb/providers/nointro/mastersystem.dat)
+  fi
   local preview_status=0
   sudo python3 "$HERE/mastersystem_rename.py" preview \
     --root "$root" --ra-catalogue "$catalogue" \
-    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/mastersystem.dat || preview_status=$?
+    --ra-hashes-dir "$hashes" "${dat_args[@]}" || preview_status=$?
   if [[ "$preview_status" -eq 3 ]]; then echo "[OK] No eligible renames."; return 0; fi
   (( preview_status == 0 )) || return "$preview_status"
   echo
@@ -1558,7 +1566,7 @@ mastersystem_rename() {
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
   sudo python3 "$HERE/mastersystem_rename.py" apply \
     --root "$rwroot" --ra-catalogue "$catalogue" \
-    --ra-hashes-dir "$hashes" --journal "$journal" --confirm "RENAME MASTER SYSTEM" || result=$?
+    --ra-hashes-dir "$hashes" "${dat_args[@]}" --journal "$journal" --confirm "RENAME MASTER SYSTEM" || result=$?
   sudo umount "$PILOT_ROOT" || {
     echo '[WARNING] Temporary writable mount remains active! Unmount it before retrying.'
     return 1
@@ -1614,7 +1622,7 @@ gamegear_audit() {
   fi
   mkdir -p "$HOME/retrodb-exports" || return 1
   local dat_args=()
-  if sudo test -r /var/cache/retrodb/providers/nointro/gamegear.dat; then
+  if sudo python3 "$HERE/nointro_cache.py" gamegear; then
     dat_args=(--no-intro /var/cache/retrodb/providers/nointro/gamegear.dat)
   else
     echo "[INFO] Optional No-Intro DAT missing; RA hash audit only."
@@ -1670,10 +1678,14 @@ gamegear_rename() {
   }
   echo '[PREVIEW] Exact hash-backed release filenames; existing alphabetical folders preserved.'
   echo '[INFO] ROM bytes are unchanged. Unverified names are left for review.'
+  local dat_args=()
+  if sudo python3 "$HERE/nointro_cache.py" gamegear; then
+    dat_args=(--no-intro /var/cache/retrodb/providers/nointro/gamegear.dat)
+  fi
   local preview_status=0
   sudo python3 "$HERE/gamegear_rename.py" preview \
     --root "$root" --ra-catalogue "$catalogue" \
-    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gamegear.dat || preview_status=$?
+    --ra-hashes-dir "$hashes" "${dat_args[@]}" || preview_status=$?
   if [[ "$preview_status" -eq 3 ]]; then echo "[OK] No eligible renames."; return 0; fi
   (( preview_status == 0 )) || return "$preview_status"
   echo
@@ -1691,7 +1703,7 @@ gamegear_rename() {
     -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
   sudo python3 "$HERE/gamegear_rename.py" apply \
     --root "$rwroot" --ra-catalogue "$catalogue" \
-    --ra-hashes-dir "$hashes" --journal "$journal" --confirm "RENAME GAME GEAR" || result=$?
+    --ra-hashes-dir "$hashes" "${dat_args[@]}" --journal "$journal" --confirm "RENAME GAME GEAR" || result=$?
   sudo umount "$PILOT_ROOT" || {
     echo '[WARNING] Temporary writable mount remains active! Unmount it before retrying.'
     return 1
