@@ -9,10 +9,13 @@ import os
 import re
 from pathlib import Path
 import stat
+import struct
+import fcntl
 import tempfile
 import xml.etree.ElementTree as ET
 
 from nointro_cache import DISC_SYSTEMS, ensure, CACHE
+from media_structure import check
 ROOTS = {
     "playstation": "roms/sony/playstation1",
     "playstation-2": "roms/sony/playstation2",
@@ -112,7 +115,10 @@ def verify(mount, platform, output, cache_path, calculate=False):
                         if not stat.S_ISREG(st.st_mode):
                             continue
                         row["size"] = st.st_size
-                        if ext in CONVERTED:
+                        structural = check(p, platform)
+                        if structural is not None:
+                            row.update(status=structural[0], reason=structural[1])
+                        elif ext in CONVERTED:
                             row.update(status="FORMAT_NOT_CHECKED", reason="Container or descriptor; original media reconstruction not implemented")
                         elif st.st_size not in sizes:
                             row.update(status="SIZE_NOT_IN_DAT", reason="May be converted, trimmed, modified or absent from reference")
@@ -134,8 +140,8 @@ def verify(mount, platform, output, cache_path, calculate=False):
                                 names = entries.get((st.st_size, md5, sha1), set())
                                 row.update(md5=md5, sha1=sha1, status="EXACT" if names else "NO_REFERENCE_MATCH",
                                            reference=" | ".join(sorted(names)), reason="Exact file/track only; not proof of a complete multi-track disc" if names else "No exact reference; not evidence of corruption")
-                    except (OSError, ValueError) as exc:
-                        row.update(status="ERROR", reason=str(exc)[:300])
+                    except (OSError, ValueError, struct.error) as exc:
+                        row.update(status="STRUCTURE_REVIEW" if isinstance(exc, (ValueError, struct.error)) else "ERROR", reason=str(exc)[:300])
                     counts[row["status"]] += 1
                     writer.writerow(row)
             if not os.path.ismount(mount):
@@ -146,6 +152,7 @@ def verify(mount, platform, output, cache_path, calculate=False):
             os.unlink(temp)
     print(f"[MEDIA] {platform}: " + " | ".join(f"{k}={v}" for k,v in sorted(counts.items())))
     print(f"[READY] {output}")
+    return dict(counts)
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -157,12 +164,26 @@ def main():
     a.output.mkdir(parents=True, exist_ok=True)
     cache_path = a.output / "media-checksums.json"
     failures = 0
-    for platform in ROOTS if a.platform == "all" else [a.platform]:
+    with (a.output / ".lock").open("a") as lock:
         try:
-            verify(a.mount, platform, a.output / (platform + ".csv"), cache_path, a.hash)
-        except (OSError, ValueError, ET.ParseError) as exc:
-            print(f"[MEDIA] {platform}: {exc}; continuing")
-            failures += 1
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("[MEDIA] Another verification is already running")
+            return 1
+        summary = {}
+        for platform in ROOTS if a.platform == "all" else [a.platform]:
+            try:
+                counts = verify(a.mount, platform, a.output / (platform + ".csv"), cache_path, a.hash)
+                summary[platform] = {"counts": counts or {}, "state": "completed" if counts is not None else "skipped"}
+            except (OSError, ValueError, ET.ParseError) as exc:
+                print(f"[MEDIA] {platform}: {exc}; continuing")
+                summary[platform] = {"state": "failed", "reason": str(exc)}
+                failures += 1
+        atomic_json(a.output / "latest-run.json", {"mode": "full" if a.hash else "lightweight", "platforms": summary})
+        totals = Counter()
+        for entry in summary.values():
+            totals.update(entry.get("counts", {}))
+        print("[MEDIA] Run totals (files, not games): " + " | ".join(f"{k}={v}" for k,v in sorted(totals.items())))
     return 1 if failures else 0
 
 if __name__ == "__main__":
