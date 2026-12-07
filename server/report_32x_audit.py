@@ -8,6 +8,7 @@ import argparse
 from collections import Counter, defaultdict
 import csv
 import hashlib
+from rom_hash_cache import RomHashCache
 import json
 from pathlib import Path
 import re
@@ -150,7 +151,7 @@ def hash_descriptions(hash_dir, game_id):
     return [(str(x.get("Name") or x.get("Description") or ""), str(x.get("MD5") or x.get("Hash") or "").lower())
             for x in payload if isinstance(x, dict)]
 
-def audit(root, catalogue, hash_dir=None):
+def audit(root, catalogue, hash_dir=None, cache=None):
     if not root.is_dir():
         raise FileNotFoundError(f"32X collection directory unavailable: {root}")
     by_hash, by_title, by_id = load_catalogue(catalogue)
@@ -167,7 +168,7 @@ def audit(root, catalogue, hash_dir=None):
                    display_title=stem, title_source="filename (unverified)", region=region,
                    status="REVIEW", reason="")
         try:
-            member, size, md5 = rom_hash(path)
+            member, size, md5 = cache.get(path, rom_hash) if cache is not None else rom_hash(path)
             row.update(rom_member=member, rom_size_bytes=size, ra_md5=md5)
         except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
             row.update(status="REVIEW", reason=str(exc)[:200])
@@ -228,8 +229,13 @@ def main():
     parser.add_argument("--ra-hashes-dir", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--no-intro", type=Path)
+    parser.add_argument("--force-rehash", action="store_true", help="Ignore cached checksums and read every ROM again")
     args = parser.parse_args()
-    rows = audit(args.root, args.ra_catalogue, args.ra_hashes_dir)
+    cache = RomHashCache(args.root, "32x", force=args.force_rehash)
+    try:
+        rows = audit(args.root, args.ra_catalogue, args.ra_hashes_dir, cache=cache)
+    finally:
+        cache.report()
     for row in rows:
         row["dat_status"] = "NOT_CHECKED"
         row["dat_name"] = ""
