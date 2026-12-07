@@ -26,7 +26,7 @@ FIELDS = [
     "ra_title", "ra_achievements", "suggested_ra_game_id",
     "suggested_ra_title", "suggested_release", "suggested_region",
     "classification", "duplicate_of", "canonical_name", "suggestion_evidence", "local_verified_variant",
-    "ra_supported_md5", "reason",
+    "ra_supported_md5", "reason", "dat_status", "dat_name",
 ]
 
 def title_key(title):
@@ -269,25 +269,32 @@ def main():
     parser.add_argument("--no-intro", type=Path)
     args = parser.parse_args()
     rows = audit(args.root, args.ra_catalogue, args.ra_hashes_dir)
+    for row in rows:
+        row["dat_status"] = "NOT_CHECKED"
+        row["dat_name"] = ""
     if args.no_intro:
-        by_md5 = defaultdict(list)
+        by_md5 = defaultdict(set)
         for game in ET.parse(args.no_intro).getroot():
             if game.tag not in ("game", "machine"):
                 continue
             for rom in game.findall("rom"):
-                if rom.get("md5"):
-                    by_md5[rom.get("md5").lower()].append(game.get("name", ""))
+                md5 = rom.get("md5", "")
+                filename = rom.get("name", "")
+                if HASH.fullmatch(md5) and Path(filename).suffix.lower() in (".sg", ".sf"):
+                    by_md5[md5.lower()].add(Path(filename).stem)
         for row in rows:
-            matches = set(by_md5.get(row["ra_md5"], []))
+            matches = by_md5.get(row["ra_md5"], set())
+            row["dat_status"] = "EXACT" if len(matches) == 1 else "AMBIGUOUS" if matches else "UNMATCHED" if row["ra_md5"] else "NOT_HASHED"
             if len(matches) == 1:
-                name = matches.pop()
+                name = next(iter(matches))
+                row["dat_name"] = name
+                row["canonical_name"] = name
                 row["display_title"] = filename_title(name + ".sg")
                 row["title_source"] = "No-Intro MD5"
                 row["region"] = filename_region(name)
-                if row["classification"] == "Unclassified":
-                    row["classification"] = "DAT verified (review type)"
-                row["canonical_name"] = name
-        print(f"[INFO] DAT hash coverage: {len(set(by_md5) & {r['ra_md5'] for r in rows})}/{len(by_md5)} distinct DAT MD5s (all releases)")
+        counts = Counter(row["dat_status"] for row in rows)
+        print(f"[DAT] Local ROMs: {counts['EXACT']} verified | {counts['UNMATCHED']} unmatched | {counts['AMBIGUOUS']} ambiguous | {counts['NOT_HASHED']} not hashed")
+        print(f"[DAT] Verified without exact RA match: {sum(row['dat_status'] == 'EXACT' and not row['ra_game_id'] for row in rows)}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
