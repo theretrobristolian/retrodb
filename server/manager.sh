@@ -1319,6 +1319,8 @@ sega32x_audit() {
 }
 
 gameboy_audit() {
+  local rename_journal="${1:-}"
+  local journal_args=()
   local root="$MOUNT/roms/nintendo/gameboy"
   local catalogue="/var/cache/retrodb/providers/retroachievements/gameboy.json"
   local report="$HOME/retrodb-exports/RetroDB-Nintendo-Game Boy-Audit.csv"
@@ -1381,10 +1383,17 @@ gameboy_audit() {
   local staged="/var/lib/retrodb/reports/gameboy-portal-sync.csv"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local journal_stage=""
+  if [[ -n "$rename_journal" ]]; then
+    journal_stage="$(sudo mktemp /var/lib/retrodb/reports/rename-journal.XXXXXXXX)" || return 1
+    sudo install -m 0600 -o retrodb -g retrodb "$rename_journal" "$journal_stage" || { sudo rm -f "$journal_stage"; return 1; }
+    journal_args=(--journal "$journal_stage")
+  fi
   local sync_status=0
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
-    -m retrodb.gameboy_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+    -m retrodb.gameboy_sync --audit "$staged" --mount-root "$MOUNT" "${journal_args[@]}" || sync_status=$?
   sudo rm -f "$staged"
+  if [[ -n "$journal_stage" ]]; then sudo rm -f "$journal_stage"; fi
   if [[ "$sync_status" -ne 0 ]]; then
     echo '[ERROR] Nintendo Game Boy CSV was generated, but the website database was not updated.' >&2
     echo '[INFO] The ROM collection remains unchanged.' >&2
@@ -1396,6 +1405,8 @@ gameboy_audit() {
 }
 
 gameboyadvance_audit() {
+  local rename_journal="${1:-}"
+  local journal_args=()
   local root="$MOUNT/roms/nintendo/gameboyadvance"
   local catalogue="/var/cache/retrodb/providers/retroachievements/gameboyadvance.json"
   local report="$HOME/retrodb-exports/RetroDB-Nintendo-Game Boy Advance-Audit.csv"
@@ -1458,10 +1469,17 @@ gameboyadvance_audit() {
   local staged="/var/lib/retrodb/reports/gameboyadvance-portal-sync.csv"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local journal_stage=""
+  if [[ -n "$rename_journal" ]]; then
+    journal_stage="$(sudo mktemp /var/lib/retrodb/reports/rename-journal.XXXXXXXX)" || return 1
+    sudo install -m 0600 -o retrodb -g retrodb "$rename_journal" "$journal_stage" || { sudo rm -f "$journal_stage"; return 1; }
+    journal_args=(--journal "$journal_stage")
+  fi
   local sync_status=0
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
-    -m retrodb.gameboyadvance_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+    -m retrodb.gameboyadvance_sync --audit "$staged" --mount-root "$MOUNT" "${journal_args[@]}" || sync_status=$?
   sudo rm -f "$staged"
+  if [[ -n "$journal_stage" ]]; then sudo rm -f "$journal_stage"; fi
   if [[ "$sync_status" -ne 0 ]]; then
     echo '[ERROR] Nintendo Game Boy Advance CSV was generated, but the website database was not updated.' >&2
     echo '[INFO] The ROM collection remains unchanged.' >&2
@@ -1473,6 +1491,8 @@ gameboyadvance_audit() {
 }
 
 gameboycolor_audit() {
+  local rename_journal="${1:-}"
+  local journal_args=()
   local root="$MOUNT/roms/nintendo/gameboycolor"
   local catalogue="/var/cache/retrodb/providers/retroachievements/gameboycolor.json"
   local report="$HOME/retrodb-exports/RetroDB-Nintendo-Game Boy Color-Audit.csv"
@@ -1535,10 +1555,17 @@ gameboycolor_audit() {
   local staged="/var/lib/retrodb/reports/gameboycolor-portal-sync.csv"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local journal_stage=""
+  if [[ -n "$rename_journal" ]]; then
+    journal_stage="$(sudo mktemp /var/lib/retrodb/reports/rename-journal.XXXXXXXX)" || return 1
+    sudo install -m 0600 -o retrodb -g retrodb "$rename_journal" "$journal_stage" || { sudo rm -f "$journal_stage"; return 1; }
+    journal_args=(--journal "$journal_stage")
+  fi
   local sync_status=0
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
-    -m retrodb.gameboycolor_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+    -m retrodb.gameboycolor_sync --audit "$staged" --mount-root "$MOUNT" "${journal_args[@]}" || sync_status=$?
   sudo rm -f "$staged"
+  if [[ -n "$journal_stage" ]]; then sudo rm -f "$journal_stage"; fi
   if [[ "$sync_status" -ne 0 ]]; then
     echo '[ERROR] Nintendo Game Boy Color CSV was generated, but the website database was not updated.' >&2
     echo '[INFO] The ROM collection remains unchanged.' >&2
@@ -1603,7 +1630,7 @@ gameboy_rename() {
     chmod 0600 "$journal" || return 1
     echo "[READY] Rename journal: $journal"
     echo '[NEXT] Re-running GAME BOY audit to refresh web catalogue paths.'
-    gameboy_audit
+    gameboy_audit "$journal"
   else
     echo '[OK] No eligible ROM renames; no journal was necessary.'
   fi
@@ -1663,7 +1690,7 @@ gameboyadvance_rename() {
     chmod 0600 "$journal" || return 1
     echo "[READY] Rename journal: $journal"
     echo '[NEXT] Re-running GAME BOY ADVANCE audit to refresh web catalogue paths.'
-    gameboyadvance_audit
+    gameboyadvance_audit "$journal"
   else
     echo '[OK] No eligible ROM renames; no journal was necessary.'
   fi
@@ -1723,13 +1750,15 @@ gameboycolor_rename() {
     chmod 0600 "$journal" || return 1
     echo "[READY] Rename journal: $journal"
     echo '[NEXT] Re-running GAME BOY COLOR audit to refresh web catalogue paths.'
-    gameboycolor_audit
+    gameboycolor_audit "$journal"
   else
     echo '[OK] No eligible ROM renames; no journal was necessary.'
   fi
 }
 
 mastersystem_audit() {
+  local rename_journal="${1:-}"
+  local journal_args=()
   local root="$MOUNT/roms/sega/mastersystem"
   local catalogue="/var/cache/retrodb/providers/retroachievements/master-system.json"
   local report="$HOME/retrodb-exports/RetroDB-Sega-Master System-Audit.csv"
@@ -1792,10 +1821,17 @@ mastersystem_audit() {
   local staged="/var/lib/retrodb/reports/mastersystem-portal-sync.csv"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local journal_stage=""
+  if [[ -n "$rename_journal" ]]; then
+    journal_stage="$(sudo mktemp /var/lib/retrodb/reports/rename-journal.XXXXXXXX)" || return 1
+    sudo install -m 0600 -o retrodb -g retrodb "$rename_journal" "$journal_stage" || { sudo rm -f "$journal_stage"; return 1; }
+    journal_args=(--journal "$journal_stage")
+  fi
   local sync_status=0
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
-    -m retrodb.mastersystem_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+    -m retrodb.mastersystem_sync --audit "$staged" --mount-root "$MOUNT" "${journal_args[@]}" || sync_status=$?
   sudo rm -f "$staged"
+  if [[ -n "$journal_stage" ]]; then sudo rm -f "$journal_stage"; fi
   if [[ "$sync_status" -ne 0 ]]; then
     echo '[ERROR] Sega Master System CSV was generated, but the website database was not updated.' >&2
     echo '[INFO] The ROM collection remains unchanged.' >&2
@@ -1860,13 +1896,15 @@ mastersystem_rename() {
     chmod 0600 "$journal" || return 1
     echo "[READY] Rename journal: $journal"
     echo '[NEXT] Re-running MASTER SYSTEM audit to refresh web catalogue paths.'
-    mastersystem_audit
+    mastersystem_audit "$journal"
   else
     echo '[OK] No eligible ROM renames; no journal was necessary.'
   fi
 }
 
 gamegear_audit() {
+  local rename_journal="${1:-}"
+  local journal_args=()
   local root="$MOUNT/roms/sega/gamegear"
   local catalogue="/var/cache/retrodb/providers/retroachievements/gamegear.json"
   local report="$HOME/retrodb-exports/RetroDB-Sega-Game Gear-Audit.csv"
@@ -1929,10 +1967,17 @@ gamegear_audit() {
   local staged="/var/lib/retrodb/reports/gamegear-portal-sync.csv"
   sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
   sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local journal_stage=""
+  if [[ -n "$rename_journal" ]]; then
+    journal_stage="$(sudo mktemp /var/lib/retrodb/reports/rename-journal.XXXXXXXX)" || return 1
+    sudo install -m 0600 -o retrodb -g retrodb "$rename_journal" "$journal_stage" || { sudo rm -f "$journal_stage"; return 1; }
+    journal_args=(--journal "$journal_stage")
+  fi
   local sync_status=0
   sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
-    -m retrodb.gamegear_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+    -m retrodb.gamegear_sync --audit "$staged" --mount-root "$MOUNT" "${journal_args[@]}" || sync_status=$?
   sudo rm -f "$staged"
+  if [[ -n "$journal_stage" ]]; then sudo rm -f "$journal_stage"; fi
   if [[ "$sync_status" -ne 0 ]]; then
     echo '[ERROR] Sega Game Gear CSV was generated, but the website database was not updated.' >&2
     echo '[INFO] The ROM collection remains unchanged.' >&2
@@ -1997,7 +2042,7 @@ gamegear_rename() {
     chmod 0600 "$journal" || return 1
     echo "[READY] Rename journal: $journal"
     echo '[NEXT] Re-running GAME GEAR audit to refresh web catalogue paths.'
-    gamegear_audit
+    gamegear_audit "$journal"
   else
     echo '[OK] No eligible ROM renames; no journal was necessary.'
   fi
