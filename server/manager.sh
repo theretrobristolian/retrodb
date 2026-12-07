@@ -2879,6 +2879,11 @@ case "${1:-menu}" in
     sudo python3 "$HERE/media_verify.py" --mount "$MOUNT" --output "$HOME/retrodb-exports/media-verification" "${@:2}"
     result=$?
     sudo chown -R "$(id -un):$(id -gn)" "$HOME/retrodb-exports/media-verification"
+    if [[ -f "$HOME/retrodb-exports/media-verification/platform-summary.json" ]]; then
+      sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || exit 1
+      sudo install -m 0640 -o root -g retrodb "$HOME/retrodb-exports/media-verification/platform-summary.json" /var/lib/retrodb/reports/.media-verification-summary.tmp &&
+        sudo mv -f /var/lib/retrodb/reports/.media-verification-summary.tmp /var/lib/retrodb/reports/media-verification-summary.json || exit 1
+    fi
     exit "$result" ;;
   sg1000-audit) sg1000_audit ;;
   sega32x-audit|32x-audit) mount_ready && sega32x_audit ;;
