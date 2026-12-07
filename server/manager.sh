@@ -2874,6 +2874,8 @@ case "${1:-menu}" in
   wii-metadata-export) wii_metadata_export "${@:2}" ;;
   wii-art) wii_art ;;
   sg1000-audit) sg1000_audit ;;
+  sega32x-audit|32x-audit) mount_ready && sega32x_audit ;;
+  sega32x-rename|32x-rename) sega32x_rename ;;
   gameboy-audit) gameboy_audit ;;
   gameboy-rename) gameboy_rename ;;
   mastersystem-audit) mastersystem_audit ;;
@@ -2898,5 +2900,5 @@ case "${1:-menu}" in
   vita-audit) vita_audit ;;
   xbox-audit) xbox_audit ;;
   gamecube-audit) gamecube_audit ;;
-  *) echo 'Usage: bash server/manager.sh [menu|audit|export|patches|patch-apply|status]' >&2; exit 2 ;;
+  *) echo 'Usage: retrodb [menu|audit|export|patches|patch-apply|status|32x-audit|32x-rename|sg1000-audit|gameboy-audit|gamegear-audit|mastersystem-audit]' >&2; exit 2 ;;
 esac
