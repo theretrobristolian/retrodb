@@ -543,6 +543,39 @@ def platform_counts(db: Session):
             .group_by(Platform.id).order_by(Platform.name))
     return db.execute(stmt).all()
 
+def media_verification_snapshots():
+    """Read bounded, aggregate-only snapshots; never expose local paths or errors."""
+    allowed = {"playstation", "playstation-2", "playstation-3", "playstation-portable",
+               "megacd", "saturn", "dreamcast", "gamecube", "wii", "xbox"}
+    states = {"EXACT", "STRUCTURE_CHECKED", "DESCRIPTOR_CHECKED", "NOT_HASHED",
+              "SIZE_NOT_IN_DAT", "NO_REFERENCE_MATCH", "FORMAT_NOT_CHECKED", "STRUCTURE_REVIEW", "ERROR"}
+    try:
+        path = Path("/var/lib/retrodb/reports/media-verification-summary.json")
+        with path.open("rb") as stream:
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            return {}
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return {}
+        result = {}
+        for slug, entry in data.items():
+            if slug not in allowed or not isinstance(entry, dict):
+                continue
+            counts = entry.get("counts", {})
+            if not isinstance(counts, dict):
+                counts = {}
+            result[slug] = {
+                "state": entry.get("state"),
+                "counts": {key: value for key, value in counts.items()
+                           if key in states and type(value) is int and 0 <= value <= 10000000},
+                "checked_at": str(entry.get("checked_at", ""))[:40],
+            }
+        return result
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
 @router.get("/", response_class=HTMLResponse)
 def homepage(request: Request, db: Session = Depends(get_session)):
     """Collection-first dashboard using live inventory and cached RA metadata."""
@@ -583,6 +616,24 @@ def homepage(request: Request, db: Session = Depends(get_session)):
                               or_(*[LibraryItem.ra_hash_error.like("%No-Intro DAT: " + state + "%")
                                     for state in ("EXACT", "UNMATCHED", "AMBIGUOUS")]))
                        .group_by(Platform.slug)).all())
+    media = media_verification_snapshots()
+    media_totals = Counter()
+    for snapshot in media.values():
+        if snapshot["state"] == "completed":
+            media_totals.update(snapshot["counts"])
+    media_summary = ""
+    if media:
+        completed = sum(x["state"] == "completed" for x in media.values())
+        media_summary = (
+            f'<div class="dash-dat-summary"><strong>Disc media verification</strong> · '
+            f'{completed}/{len(media)} platform reports completed · '
+            f'{media_totals["EXACT"]:,} exact file/track matches · '
+            f'{media_totals["STRUCTURE_CHECKED"]:,} container checks · '
+            f'{media_totals["DESCRIPTOR_CHECKED"]:,} descriptor checks · '
+            f'{media_totals["NOT_HASHED"]:,} awaiting hashes · '
+            f'{media_totals["ERROR"] + media_totals["STRUCTURE_REVIEW"]:,} read/structure reviews'
+            '<div class="muted">Latest platform snapshots; media files and tracks, not unique games. '
+            'Structural checks do not verify payload integrity.</div></div>')
     groups = {}
     for p, count in platforms:
         maker = (p.manufacturer or "Other").strip()
@@ -603,6 +654,15 @@ def homepage(request: Request, db: Session = Depends(get_session)):
             checked = dat_checked.get(p.slug, 0)
             dat_badge = (f'<span class="dash-dat">✓ DAT: {verified:,}/{count:,} verified</span>'
                          if checked else '<span class="muted">DAT not yet checked</span>' if p.slug in dat_systems else '')
+            snapshot = media.get(p.slug)
+            if snapshot:
+                if snapshot["state"] == "completed":
+                    mc = snapshot["counts"]
+                    dat_badge += (f'<span class="dash-dat">Media: {mc.get("EXACT", 0):,} exact · '
+                                  f'{mc.get("STRUCTURE_CHECKED", 0)+mc.get("DESCRIPTOR_CHECKED", 0):,} structure/descriptor</span>'
+                                  f'<span class="muted">Checked {escape(snapshot["checked_at"][:10])}</span>')
+                else:
+                    dat_badge += '<span class="muted">Media audit incomplete</span>'
             cards.append(f'<a class="dash-system" href="/library/{quote(p.slug)}">'
                          f'<span class="dash-year">{escape(year)}</span>'
                          f'<strong>{escape(p.name)}</strong><span class="dash-count">{count:,} entries</span>'
@@ -630,6 +690,7 @@ def homepage(request: Request, db: Session = Depends(get_session)):
 <div class="card"><span class="label">Systems</span><div class="metric">{len(platforms)}</div><span class="muted">{len(groups)} collection groups</span></div>
 <div class="card"><span class="label">Achievement-ready entries</span><div class="metric achievement">{sum(achievements.values()):,}</div><span class="muted">Verified matches with achievement sets</span></div></div>
 <div class="dash-dat-summary"><strong>ROM verification</strong> · {sum(dat_counts.values()):,} exact DAT matches / {sum(dat_checked.values()):,} checked entries · {sum(n for p,n in platforms if p.slug in dat_systems):,} eligible cartridge entries</div>
+{media_summary}
 <div class="dash-head dash-main"><h2>Your systems</h2><a href="/consoles">Hardware catalogue →</a></div>
 {"".join(sections) or '<p class="muted">No active library entries yet.</p>'}
 <div class="dash-head dash-main"><h2>Collection &amp; services</h2><span class="dash-status {nas_class}">{nas_status}</span></div>
