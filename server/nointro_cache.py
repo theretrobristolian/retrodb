@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 
 SYSTEMS = {
     "gameboy": ("Nintendo - Game Boy", ".gb"),
+    "sg1000": ("Sega - SG-1000", (".sg", ".sf")),
+    "sega32x": ("Sega - 32X", ".32x"),
     "gamegear": ("Sega - Game Gear", ".gg"),
     "mastersystem": ("Sega - Master System - Mark III", ".sms"),
 }
@@ -37,6 +39,7 @@ def atomic(path, content):
 
 def convert(raw, system):
     label, suffix = SYSTEMS[system]
+    suffixes = (suffix,) if isinstance(suffix, str) else suffix
     data = raw.decode("utf-8-sig")
     header = re.search(r'clrmamepro\s*\(\s*name\s+"([^"]+)"', data)
     if not header or header.group(1) != label:
@@ -51,16 +54,16 @@ def convert(raw, system):
     # The upstream format has one ROM declaration per line. Use the ROM
     # filename (not the game display name, which may omit release qualifiers).
     for line in data.splitlines():
-        match = re.match(r'\s*rom\s*\(\s*name\s+"([^"]+)"\s+size\s+(\d+)\s+crc\s+([0-9a-fA-F]{8})\s+md5\s+([0-9a-fA-F]{32})\s+sha1\s+([0-9a-fA-F]{40})\s*\)\s*$', line)
+        match = re.match(r'\s*rom\s*\(\s*name\s+"([^"]+)"\s+size\s+(\d+)\s+crc\s+([0-9a-fA-F]{8})\s+md5\s+([0-9a-fA-F]{32})\s+sha1\s+([0-9a-fA-F]{40})(?:\s+serial\s+"[^"]*")?\s*\)\s*$', line)
         if not match:
             continue
         filename, size, crc, md5, sha1 = match.groups()
-        if not filename.lower().endswith(suffix) or any(c in filename for c in "/\\") or int(size) <= 0:
+        if not filename.lower().endswith(suffixes) or any(c in filename for c in "/\\") or int(size) <= 0:
             continue
-        game = ET.SubElement(root, "game", name=filename[:-len(suffix)])
+        game = ET.SubElement(root, "game", name=Path(filename).stem)
         ET.SubElement(game, "rom", name=filename, size=size, crc=crc.lower(), md5=md5.lower(), sha1=sha1.lower())
         count += 1
-    if count < 100:
+    if count < (20 if system == "sega32x" else 100):
         raise ValueError("DAT unexpectedly incomplete")
     return ET.tostring(root, encoding="utf-8", xml_declaration=True), count
 
@@ -69,7 +72,7 @@ def valid(path, system):
         label, suffix = SYSTEMS[system]
         root = ET.parse(path).getroot()
         name = root.findtext("header/name", "").casefold()
-        expected = {"gameboy": "game boy", "gamegear": "game gear", "mastersystem": "master system"}[system]
+        expected = {"gameboy": "game boy", "gamegear": "game gear", "mastersystem": "master system", "sg1000": "sg-1000", "sega32x": "32x"}[system]
         if expected not in name or (system == "gameboy" and re.search(r"game boy (color|colour|advance)", name)):
             return False
         return any(re.fullmatch(r"[0-9a-fA-F]{32}", r.get("md5", "")) and r.get("name", "").lower().endswith(suffix) for r in root.iter("rom"))
