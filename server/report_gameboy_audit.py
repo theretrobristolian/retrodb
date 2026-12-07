@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Read-only Nintendo Game Boy ROM audit using official RetroAchievements ROM MD5s.
+
+Raw .gb ROMs are hashed without modifying their contents.
+No file is renamed, extracted to disk, modified or deleted.
+"""
+import argparse
+from collections import Counter, defaultdict
+import csv
+import hashlib
+import json
+from pathlib import Path
+import re
+import unicodedata
+import zipfile
+import subprocess
+import shutil
+import xml.etree.ElementTree as ET
+
+MAX_ROM = 64 * 1024 * 1024
+ROM_SUFFIXES = {".gb"}
+HASH = re.compile(r"^[a-fA-F0-9]{32}$")
+FIELDS = [
+    "status", "filename", "relative_path", "display_title", "title_source",
+    "region", "rom_member", "rom_size_bytes", "ra_md5", "ra_game_id",
+    "ra_title", "ra_achievements", "suggested_ra_game_id",
+    "suggested_ra_title", "suggested_release", "suggested_region",
+    "classification", "duplicate_of", "canonical_name", "suggestion_evidence", "local_verified_variant",
+    "ra_supported_md5", "reason", "dat_status", "dat_name",
+]
+
+def title_key(title):
+    value = unicodedata.normalize("NFKD", str(title)).encode("ascii", "ignore").decode("ascii")
+    value = re.sub(r"\[[^\]]*\]", " ", value)
+    value = re.sub(r"\((?:USA|Europe|Japan|World|Asia|Brazil|Australia|En|Proto|Rev[^)]*)\)", " ", value, flags=re.I)
+    value = re.sub(r"\([^)]*\)", " ", value)
+    value = re.sub(r"[^a-z0-9]+", " ", value.lower())
+    return " ".join(value.split())
+
+def filename_title(name):
+    value = re.sub(r"^\s*\[Game Boy\]\s*", "", Path(name).stem, flags=re.I)
+    value = re.sub(r"\s*\([^)]*\)", "", value).strip()
+    return value or Path(name).stem
+
+def filename_region(name):
+    """Preserve explicit single/multiple region labels, never infer from RA."""
+    aliases = {"usa": "USA", "u": "USA", "europe": "Europe",
+               "e": "Europe", "japan": "Japan", "j": "Japan",
+               "world": "World", "asia": "Asia", "brazil": "Brazil",
+               "australia": "Australia"}
+    regions = []
+    for group in re.findall(r"\(([^()]*)\)", name):
+        for token in re.split(r"[,/]", group):
+            token = token.strip().lower()
+            names = {"ju": ("Japan", "USA"), "jue": ("Japan", "USA", "Europe")}.get(token)
+            if names is None:
+                names = (aliases[token],) if token in aliases else ()
+            for region in names:
+                if region not in regions:
+                    regions.append(region)
+    return ", ".join(regions)
+
+
+
+def load_catalogue(path):
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, list):
+        raise ValueError("RetroAchievements catalogue must be a JSON game list")
+    games, by_hash, by_title = {}, {}, defaultdict(list)
+    for entry in payload:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            gid = int(entry["ID"])
+            title = str(entry["Title"]).strip()
+            count = int(entry.get("NumAchievements") or 0)
+            system = int(entry.get("ConsoleID") or 4)
+        except (ValueError, TypeError, KeyError):
+            continue
+        if system != 4 or not title or not title_key(title):
+            continue
+        row = (gid, title, count)
+        games[gid] = row
+        by_title[title_key(title)].append(row)
+        for h in entry.get("Hashes", []):
+            if isinstance(h, str) and HASH.fullmatch(h):
+                by_hash.setdefault(h.lower(), row)
+    if not games:
+        raise ValueError("No official Nintendo Game Boy games in catalogue")
+    return by_hash, by_title, games
+
+# Curated identity aliases, linked to the official RA game IDs. These suggest
+# an identity only; no alias can manufacture an exact ROM hash match.
+# Sources: retroachievements.org/game/{id}, as reviewed for these releases.
+REVIEWED_IDENTITIES = ()
+
+
+def candidate_by_identity(filename, stem, by_id, by_title):
+    # A reviewed hack/prototype MUST be resolved before generic Doom matching.
+    for pattern, game_id in REVIEWED_IDENTITIES:
+        if pattern.search(filename):
+            entry = by_id.get(game_id)
+            if entry:
+                return [entry], "Reviewed title alias (RA game/%s)" % game_id
+    return list(dict.fromkeys(by_title.get(title_key(stem), []))), "Exact normalised title"
+
+
+def rom_hash(path):
+    """Return (ROM member name, size, MD5). Raise on ambiguous/invalid ZIPs."""
+    if path.suffix.lower() in ROM_SUFFIXES:
+        if not 0 < path.stat().st_size <= MAX_ROM:
+            raise ValueError("Invalid ROM size")
+        data = path.read_bytes()
+        return path.name, len(data), hashlib.md5(data).hexdigest()
+    raise ValueError("Expected a raw .gb ROM")
+
+
+def hash_descriptions(hash_dir, game_id):
+    if not hash_dir:
+        return []
+    source = hash_dir / f"{game_id}.json"
+    if not source.is_file():
+        return []
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(payload, list):
+        return []
+    return [(str(x.get("Name") or x.get("Description") or ""), str(x.get("MD5") or x.get("Hash") or "").lower())
+            for x in payload if isinstance(x, dict)]
+
+def audit(root, catalogue, hash_dir=None):
+    if not root.is_dir():
+        raise FileNotFoundError(f"Game Boy collection directory unavailable: {root}")
+    by_hash, by_title, by_id = load_catalogue(catalogue)
+    rows = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink() or not path.is_file() or path.suffix.lower() not in ROM_SUFFIXES:
+            continue
+        if "bios" in path.stem.casefold() or path.name.startswith("._"):
+            continue
+        stem = filename_title(path.name)
+        region = filename_region(path.name)
+        row = {field: "" for field in FIELDS}
+        row.update(filename=path.name, relative_path=path.relative_to(root).as_posix(),
+                   display_title=stem, title_source="filename (unverified)", region=region,
+                   status="REVIEW", reason="")
+        try:
+            member, size, md5 = rom_hash(path)
+            row.update(rom_member=member, rom_size_bytes=size, ra_md5=md5)
+        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
+            row.update(status="REVIEW", reason=str(exc)[:200])
+            rows.append(row)
+            continue
+        match = by_hash.get(md5)
+        if match:
+            gid, title, count = match
+            row.update(display_title=title, title_source="RetroAchievements hash",
+                       ra_game_id=gid, ra_title=title, ra_achievements=count,
+                       status="EXACT_RA" if count else "EXACT_NO_SET")
+        else:
+            matches, identity_evidence = candidate_by_identity(path.name, stem, by_id, by_title)
+            if len(matches) == 1:
+                gid, title, count = matches[0]
+                row.update(display_title=title, title_source="RetroAchievements title candidate",
+                           suggested_ra_game_id=gid, suggested_ra_title=title,
+                           status="ALTERNATIVE_REVIEW" if count else "NO_SET_CANDIDATE",
+                           reason=identity_evidence + "; local ROM hash not registered")
+                descriptions = hash_descriptions(hash_dir, gid)
+                # Metadata gives supported names, but never invent a downloadable URL.
+                if descriptions:
+                    row["suggested_release"] = "; ".join(name for name, _ in descriptions[:4] if name)[:500]
+                    row["suggestion_evidence"] = "Registered RetroAchievements hash release descriptions"
+                    for name, _ in descriptions:
+                        candidate = filename_region(name)
+                        if candidate and candidate != region:
+                            row["suggested_region"] = candidate
+                            break
+                if count:
+                    row["ra_supported_md5"] = "; ".join(
+                        sorted(h for h, mapped in by_hash.items() if mapped[0] == gid))[:512]
+            elif len(matches) > 1:
+                row.update(status="AMBIGUOUS_TITLE", reason="Multiple official RA titles share this filename title")
+            else:
+                row.update(status="UNMATCHED", reason="MD5 absent from RA catalogue; no unique title match")
+        rows.append(row)
+
+    # A verified compatible ROM already in this collection is an actionable soft pass.
+    matched_by_title = defaultdict(list)
+    for row in rows:
+        if row["status"] == "EXACT_RA" and row["ra_game_id"]:
+            matched_by_title[str(row["ra_game_id"])].append(row)
+    for row in rows:
+        if row["status"] != "ALTERNATIVE_REVIEW":
+            continue
+        variants = matched_by_title.get(str(row["suggested_ra_game_id"]), [])
+        if variants:
+            row["status"] = "SOFT_PASS_VARIANT"
+            row["local_verified_variant"] = "; ".join(x["relative_path"] for x in variants)
+            row["reason"] = "This ROM is not RA hash-matched; compatible same-game ROM exists locally"
+    seen = {}
+    for row in rows:
+        name = row["filename"].lower()
+        category = next((label for pattern, label in (
+            (r"\b(proto|prototype|beta|demo)\b", "Prototype / Beta"),
+            (r"\b(hack|trainer)\b", "Hack"),
+            (r"\b(translation|translated)\b|\[t[+]", "Translation"),
+            (r"\b(homebrew|aftermarket)\b", "Homebrew"),
+            (r"\b(unl|unlicensed)\b", "Unlicensed"),
+            (r"\b(bad dump)\b|\[b\]", "Bad dump"),
+            (r"240p test suite|\bdiagnostic\b", "Application / Diagnostic"),
+        ) if re.search(pattern, name)), "Unclassified")
+        row["classification"] = category
+        md5 = row["ra_md5"]
+        if md5:
+            row["duplicate_of"] = seen.get(md5, "")
+            seen.setdefault(md5, row["relative_path"])
+    return rows
+
+def dat_index(dat):
+    tree = ET.parse(dat).getroot()
+    header = tree.find("header")
+    label = " ".join(header.findtext(k, "") for k in ("name", "description")) if header is not None else ""
+    if not re.search(r"game\s*boy\b", label, re.I) or re.search(r"game\s*boy\s*(color|colour|advance)", label, re.I):
+        raise ValueError("DAT header does not identify Nintendo Game Boy")
+    by_md5 = defaultdict(set)
+    for game in tree:
+        if game.tag not in ("game", "machine"):
+            continue
+        for rom in game.findall("rom"):
+            md5 = rom.get("md5", "")
+            name = game.get("name", "")
+            if HASH.fullmatch(md5) and name and rom.get("name", "").lower().endswith(".gb"):
+                by_md5[md5.lower()].add(name)
+    if not by_md5:
+        raise ValueError("No Game Boy ROM MD5 entries in DAT")
+    return by_md5
+
+
+def enrich_names(rows, dat=None, hash_dir=None, quiet=False):
+    for row in rows:
+        row["dat_status"] = "NOT_CHECKED"
+        row["dat_name"] = ""
+    if dat:
+        by_md5 = dat_index(dat)
+        for row in rows:
+            matches = by_md5.get(row["ra_md5"], set())
+            row["dat_status"] = "EXACT" if len(matches) == 1 else "AMBIGUOUS" if matches else "UNMATCHED" if row["ra_md5"] else "NOT_HASHED"
+            if len(matches) == 1:
+                name = next(iter(matches))
+                row["dat_name"] = name
+                row["display_title"] = filename_title(name + ".gb")
+                row["title_source"] = "No-Intro MD5"
+                row["region"] = filename_region(name)
+                row["canonical_name"] = name
+                row["suggestion_evidence"] = "No-Intro exact ROM MD5"
+        if not quiet:
+            counts = Counter(row["dat_status"] for row in rows)
+            print(f"[DAT] Local ROMs: {counts['EXACT']} verified | {counts['UNMATCHED']} unmatched | {counts['AMBIGUOUS']} ambiguous | {counts['NOT_HASHED']} not hashed")
+            print(f"[DAT] Verified without exact RA match: {sum(row['dat_status'] == 'EXACT' and not row['ra_game_id'] for row in rows)}")
+    for row in rows:
+        if row["canonical_name"] or not row["ra_game_id"]:
+            continue
+        names = {name[:-3] for name, md5 in hash_descriptions(hash_dir, row["ra_game_id"])
+                 if md5 == row["ra_md5"] and name.lower().endswith(".gb")
+                 and filename_region(name)}
+        if len(names) == 1:
+            row["canonical_name"] = names.pop()
+            row["suggestion_evidence"] = "Exact registered RA hash filename (not independent DAT verification)"
+    return rows
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--ra-catalogue", type=Path, required=True)
+    parser.add_argument("--ra-hashes-dir", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--no-intro", type=Path)
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--enrich-existing", action="store_true", help="Enrich the just-generated CSV without rereading ROM bytes")
+    args = parser.parse_args()
+    if args.enrich_existing:
+        with args.output.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+    else:
+        rows = audit(args.root, args.ra_catalogue, args.ra_hashes_dir)
+    enrich_names(rows, args.no_intro, args.ra_hashes_dir, quiet=args.quiet)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+    if args.quiet:
+        return
+    print(f"[OK] Nintendo Game Boy: audited {len(rows)} ROMs -> {args.output}")
+    for state, count in sorted(Counter(row["status"] for row in rows).items()):
+        print(f"  {state}: {count}")
+    print("[INFO] No ROMs, names, or archive contents were modified.")
+
+if __name__ == "__main__":
+    main()
