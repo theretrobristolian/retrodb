@@ -596,3 +596,18 @@ PROFILES["master-system"] = {
     "revisions": "Mark III, Master System, Master System II",
     "guides": ["Keep alphabetical folders intact", "Verify exact ROM MD5 against No-Intro and RetroAchievements"]
 }
+
+HARDWARE_NAMES["gameboy"] = "Nintendo Game Boy"
+HARDWARE_NAMES["gameboy-color"] = "Nintendo Game Boy Color"
+PROFILES["gameboy"] = {
+    "uk": "1990", "jp": "21 April 1989", "us": "1989",
+    "generation": "Fourth", "predecessor": None, "successor": "gameboy-color",
+    "overview": "Nintendo's original monochrome handheld. RetroDB indexes raw .gb ROMs and verifies registered RetroAchievements hashes.",
+    "cpu": "Sharp SM83-compatible 8-bit processor, 4.19 MHz",
+    "memory": "8 KiB work RAM; 8 KiB video RAM",
+    "media": "Game Boy cartridges",
+    "video": "160 × 144 monochrome LCD, four shades",
+    "audio": "Four sound channels; stereo headphone output",
+    "revisions": "DMG-01, Game Boy Pocket, Game Boy Light",
+    "guides": ["Keep alphabetical folders intact", "Verify ROM MD5 against No-Intro and RetroAchievements"]
+}
