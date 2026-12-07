@@ -19,9 +19,22 @@ SYSTEMS = {
     "gamegear": ("Sega - Game Gear", ".gg"),
     "mastersystem": ("Sega - Master System - Mark III", ".sms"),
 }
-BASE = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro/"
+DISC_SYSTEMS = {
+    "playstation": ("Sony - PlayStation", ".bin"),
+    "playstation-2": ("Sony - PlayStation 2", (".iso", ".bin")),
+    "playstation-3": ("Sony - PlayStation 3", ".iso"),
+    "playstation-portable": ("Sony - PlayStation Portable", ".iso"),
+    "megacd": ("Sega - Mega-CD - Sega CD", ".bin"),
+    "saturn": ("Sega - Saturn", ".bin"),
+    "dreamcast": ("Sega - Dreamcast", ".bin"),
+    "gamecube": ("Nintendo - GameCube", ".iso"),
+    "wii": ("Nintendo - Wii", ".iso"),
+    "xbox": ("Microsoft - Xbox", ".iso"),
+}
+SYSTEMS.update(DISC_SYSTEMS)
+BASE = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/"
 CACHE = Path("/var/cache/retrodb/providers/nointro")
-MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES = 64 * 1024 * 1024
 WEEK = 7 * 86400
 
 def atomic(path, content):
@@ -47,7 +60,7 @@ def convert(raw, system):
     root = ET.Element("datafile")
     hdr = ET.SubElement(root, "header")
     ET.SubElement(hdr, "name").text = label
-    ET.SubElement(hdr, "description").text = label + " (Libretro No-Intro snapshot)"
+    ET.SubElement(hdr, "description").text = label + (" (Libretro Redump snapshot)" if system in DISC_SYSTEMS else " (Libretro No-Intro snapshot)")
     version = re.search(r'version\s+"([^"]+)"', data)
     ET.SubElement(hdr, "version").text = version.group(1) if version else "unknown"
     count = 0
@@ -72,14 +85,17 @@ def valid(path, system):
         label, suffix = SYSTEMS[system]
         root = ET.parse(path).getroot()
         name = root.findtext("header/name", "").casefold()
-        expected = {"gameboy": "game boy", "gamegear": "game gear", "mastersystem": "master system", "sg1000": "sg-1000", "sega32x": "32x"}[system]
+        expected = label.casefold() if system in DISC_SYSTEMS else {"gameboy": "game boy", "gamegear": "game gear", "mastersystem": "master system", "sg1000": "sg-1000", "sega32x": "32x"}[system]
         if expected not in name or (system == "gameboy" and re.search(r"game boy (color|colour|advance)", name)):
             return False
         return any(re.fullmatch(r"[0-9a-fA-F]{32}", r.get("md5", "")) and r.get("name", "").lower().endswith(suffix) for r in root.iter("rom"))
     except (OSError, ET.ParseError):
         return False
 
-def ensure(system, cache=CACHE):
+def ensure(system, cache=None):
+    disc = system in DISC_SYSTEMS
+    provider = "Redump" if disc else "No-Intro"
+    cache = cache if cache is not None else (CACHE.parent / "redump" if disc else CACHE)
     cache.mkdir(parents=True, exist_ok=True)
     path = cache / (system + ".dat")
     state_path = cache / (system + ".download.json")
@@ -94,13 +110,13 @@ def ensure(system, cache=CACHE):
         print("[DAT] Using manually supplied DAT")
         return True
     if good and now - path.stat().st_mtime < WEEK:
-        print("[DAT] Using cached No-Intro-derived Libretro DAT")
+        print(f"[DAT] Using cached {provider}-derived Libretro DAT")
         return True
     if now < state.get("retry_after", 0):
         print("[DAT] Download cooldown active: " + str(state.get("reason", "previous failure")))
         print("[DAT] Using cached DAT" if good else "[DAT] Continuing with RA-only audit")
         return good
-    url = BASE + quote(SYSTEMS[system][0] + ".dat")
+    url = BASE + ("redump/" if disc else "no-intro/") + quote(SYSTEMS[system][0] + ".dat")
     reason, delay = "unavailable", 3600
     for attempt in range(2):
         try:
@@ -114,7 +130,7 @@ def ensure(system, cache=CACHE):
             xml, count = convert(raw, system)
             atomic(path, xml)
             atomic(state_path, json.dumps({"managed": True, "source": url, "fetched_at": now}).encode())
-            print(f"[DAT] Downloaded and validated {count} No-Intro-derived ROM entries (Libretro)")
+            print(f"[DAT] Downloaded and validated {count} {provider}-derived media entries (Libretro)")
             return True
         except HTTPError as exc:
             reason = f"Provider HTTP {exc.code}"
