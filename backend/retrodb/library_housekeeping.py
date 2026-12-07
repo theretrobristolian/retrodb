@@ -25,6 +25,8 @@ ROOTS = {
     "model3": "roms/sega/model3",
     "atomiswave": "roms/sega/atomiswave",
     "gameboy": "roms/nintendo/gameboy",
+    "gameboycolor": "roms/nintendo/gameboycolor",
+    "gameboyadvance": "roms/nintendo/gameboyadvance",
     "gamecube": "roms/nintendo/gamecube",
     "wii": "roms/nintendo/wii",
     "xbox": "roms/microsoft/xbox",
