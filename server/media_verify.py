@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import tempfile
@@ -43,7 +44,7 @@ def index(path):
         try:
             size = int(rom.get("size", "0"))
             md5, sha1 = rom.get("md5", "").lower(), rom.get("sha1", "").lower()
-            if size > 0 and len(md5) == 32 and len(sha1) == 40:
+            if size > 0 and re.fullmatch(r"[0-9a-f]{32}", md5) and re.fullmatch(r"[0-9a-f]{40}", sha1):
                 entries[(size, md5, sha1)].add(rom.get("name", ""))
                 sizes.add(size)
         except ValueError:
@@ -78,11 +79,13 @@ def verify(mount, platform, output, cache_path, calculate=False):
         return
     if not ensure(platform):
         print(f"[MEDIA] {platform}: reference unavailable; skipped")
-        return
+        raise ValueError("No valid reference DAT available")
     entries, sizes = index(CACHE.parent / "redump" / (platform + ".dat"))
     try:
         cache = json.loads(cache_path.read_text())
     except (OSError, ValueError):
+        cache = {}
+    if not isinstance(cache, dict):
         cache = {}
     suffix = DISC_SYSTEMS[platform][1]
     suffixes = (suffix,) if isinstance(suffix, str) else suffix
@@ -115,7 +118,9 @@ def verify(mount, platform, output, cache_path, calculate=False):
                             row.update(status="SIZE_NOT_IN_DAT", reason="May be converted, trimmed, modified or absent from reference")
                         else:
                             old = cache.get(rel, {})
-                            if old.get("fingerprint") == fingerprint(st) and old.get("md5") and old.get("sha1"):
+                            if (isinstance(old, dict) and old.get("fingerprint") == fingerprint(st)
+                                and re.fullmatch(r"[0-9a-f]{32}", str(old.get("md5", "")))
+                                and re.fullmatch(r"[0-9a-f]{40}", str(old.get("sha1", "")))):
                                 md5, sha1 = old["md5"], old["sha1"]
                             elif not calculate:
                                 row.update(status="NOT_HASHED", reason="Run media verification with --hash to read original bytes")
