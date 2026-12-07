@@ -273,12 +273,15 @@ def main() -> int:
                 ids = sorted({int(row["ra_game_id"]) for row in csv.DictReader(handle)
                               if row.get("ra_game_id", "").isdigit()})
             failures = 0
-            for game_id in ids:
+            print(f"[PHASE] Checking release descriptions for {len(ids)} matched games", flush=True)
+            for index, game_id in enumerate(ids, 1):
                 try:
                     client.get_game_hashes(game_id, force=args.force)
                 except RetroAchievementsError:
                     failures += 1
-            print(f"[INFO] Registered release descriptions: {len(ids)-failures}/{len(ids)} available.")
+                if index == 1 or index % 10 == 0 or index == len(ids):
+                    print(f"[{index}/{len(ids)}] Release descriptions checked | {failures} unavailable", flush=True)
+            print(f"[INFO] Registered release descriptions: {len(ids)-failures}/{len(ids)} available.", flush=True)
         if args.command == "ra-sync-saturn" and args.audit:
             import csv
             with args.audit.open(newline="", encoding="utf-8-sig") as handle:
