@@ -23,6 +23,8 @@ from retrodb.providers.gamedb import load as load_gamedb
 router = APIRouter(include_in_schema=False)
 
 CSS = """
+.dash-dat{font-size:12px;color:#9cc5b2}.dash-dat-summary{font-size:14px;color:#a8b9d0;padding:12px 0;border-bottom:1px solid #293952}.dash-dat-summary strong{color:#eaf0fc}
+
 .dash-hero{padding:32px 0 26px;border-bottom:1px solid #293952;margin-bottom:20px}.dash-hero h1{font-size:clamp(32px,5vw,54px);letter-spacing:-2px;margin:8px 0}.dash-hero p{margin:8px 0 20px}.dash-actions{display:flex;flex-wrap:wrap;gap:10px}.dash-actions .secondary{background:transparent}.dash-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.dash-metrics .card{min-height:0;padding:18px}.dash-metrics .metric{font-size:clamp(26px,4vw,42px);margin:6px 0;font-variant-numeric:tabular-nums}.dash-metrics .muted{font-size:13px}.dash-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}.dash-head h2,.dash-head h3{margin:0}.dash-main{margin:30px 0 14px}.dash-main a{font-size:13px;color:#9ebeff}.dash-maker{margin-bottom:20px}.dash-maker .dash-head{margin:0 0 9px}.dash-maker h3{font-size:16px}.dash-maker .muted{font-size:12px}.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.dash-system,.dash-link{position:relative;display:flex;flex-direction:column;gap:6px;padding:15px 17px;border:1px solid #293952;border-radius:12px;background:#151f32;min-width:0;overflow-wrap:anywhere}.dash-system:hover,.dash-link:hover{border-color:#527cc6;background:#1b2940}.dash-system strong,.dash-link strong{font-size:15px;padding-right:12px}.dash-year,.dash-link span{font-size:12px;color:#9daeca}.dash-count{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}.dash-arrow{position:absolute;right:14px;top:13px;color:#9ebeff}.dash-ra{font-size:12px;color:#f5ca65}.dash-status{font-size:12px;color:#9daeca}.dash-status.ready{color:#8ad6ac}.dash-foot{font-size:12px;margin-top:22px}.dash a:focus-visible{outline:2px solid #9ebeff;outline-offset:3px}@media(max-width:600px){.dash-hero{padding-top:12px}.dash-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dash-metrics .card:last-child{grid-column:1/-1}.dash-metrics .card{padding:13px}.dash-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dash-system,.dash-link{padding:12px}.dash-system strong{font-size:14px}}
 
 :root{color-scheme:dark;font:16px system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1020;color:#eaf0fc}
@@ -569,6 +571,18 @@ def homepage(request: Request, db: Session = Depends(get_session)):
                 catalogues[slug] = {}
         if catalogues[slug].get(int(game_id), 0) > 0:
             achievements[slug] += int(count)
+    dat_systems = {"gameboy", "gamegear", "master-system", "sg1000", "sega-32x"}
+    dat_counts = dict(db.execute(select(Platform.slug, func.count(LibraryItem.id))
+                      .join(Platform, Platform.id == LibraryItem.platform_id)
+                      .where(playable, Platform.slug.in_(dat_systems),
+                             LibraryItem.ra_hash_error.like("%No-Intro DAT: EXACT%"))
+                      .group_by(Platform.slug)).all())
+    dat_checked = dict(db.execute(select(Platform.slug, func.count(LibraryItem.id))
+                       .join(Platform, Platform.id == LibraryItem.platform_id)
+                       .where(playable, Platform.slug.in_(dat_systems),
+                              or_(*[LibraryItem.ra_hash_error.like("%No-Intro DAT: " + state + "%")
+                                    for state in ("EXACT", "UNMATCHED", "AMBIGUOUS")]))
+                       .group_by(Platform.slug)).all())
     groups = {}
     for p, count in platforms:
         maker = (p.manufacturer or "Other").strip()
@@ -585,10 +599,14 @@ def homepage(request: Request, db: Session = Depends(get_session)):
             year = str(p.release_date.year) if p.release_date else "Arcade / console"
             ra = achievements[p.slug]
             badge = f'<span class="dash-ra">★ {ra:,} with achievements</span>' if ra else ''
+            verified = dat_counts.get(p.slug, 0)
+            checked = dat_checked.get(p.slug, 0)
+            dat_badge = (f'<span class="dash-dat">✓ DAT: {verified:,}/{count:,} verified</span>'
+                         if checked else '<span class="muted">DAT not yet checked</span>' if p.slug in dat_systems else '')
             cards.append(f'<a class="dash-system" href="/library/{quote(p.slug)}">'
                          f'<span class="dash-year">{escape(year)}</span>'
                          f'<strong>{escape(p.name)}</strong><span class="dash-count">{count:,} entries</span>'
-                         f'{badge}<span class="dash-arrow" aria-hidden="true">↗</span></a>')
+                         f'{badge}{dat_badge}<span class="dash-arrow" aria-hidden="true">↗</span></a>')
         sections.append(f'<section class="dash-maker"><div class="dash-head"><h3>{escape(maker)}</h3>'
                         f'<span class="muted">{len(systems)} {"system" if len(systems) == 1 else "systems"} · {subtotal:,} entries</span></div>'
                         f'<div class="dash-grid">{"".join(cards)}</div></section>')
@@ -611,6 +629,7 @@ def homepage(request: Request, db: Session = Depends(get_session)):
 <div class="card"><span class="label">Playable entries</span><div class="metric">{total:,}</div><span class="muted">Games &amp; disc entries</span></div>
 <div class="card"><span class="label">Systems</span><div class="metric">{len(platforms)}</div><span class="muted">{len(groups)} collection groups</span></div>
 <div class="card"><span class="label">Achievement-ready entries</span><div class="metric achievement">{sum(achievements.values()):,}</div><span class="muted">Verified matches with achievement sets</span></div></div>
+<div class="dash-dat-summary"><strong>ROM verification</strong> · {sum(dat_counts.values()):,} exact DAT matches / {sum(dat_checked.values()):,} checked entries · {sum(n for p,n in platforms if p.slug in dat_systems):,} eligible cartridge entries</div>
 <div class="dash-head dash-main"><h2>Your systems</h2><a href="/consoles">Hardware catalogue →</a></div>
 {"".join(sections) or '<p class="muted">No active library entries yet.</p>'}
 <div class="dash-head dash-main"><h2>Collection &amp; services</h2><span class="dash-status {nas_class}">{nas_status}</span></div>
@@ -785,6 +804,12 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
         if item_slug(item) in ("sg1000", "gamegear", "master-system", "gameboy"):
             release_type = (item.ra_hash_error or "Type: Unknown").split(";", 1)[0].removeprefix("Type: ")
             disc_cell = '<span class="pill">' + escape(release_type) + '</span>'
+        if item_slug(item) in ("gameboy", "gamegear", "master-system", "sg1000", "sega-32x"):
+            dat_match = re.search(r"No-Intro DAT: (EXACT|UNMATCHED|AMBIGUOUS|NOT_CHECKED|NOT_HASHED)", item.ra_hash_error or "")
+            if dat_match:
+                dat_state = dat_match.group(1)
+                dat_label = {"EXACT": "DAT verified", "UNMATCHED": "DAT unmatched", "AMBIGUOUS": "DAT ambiguous", "NOT_CHECKED": "DAT unchecked", "NOT_HASHED": "DAT not hashed"}[dat_state]
+                disc_cell += f' <span class="dash-dat" title="Independent ROM hash verification">{dat_label}</span>'
         if item_slug(item) == "saturn":
             release_type = "Homebrew" if "Homebrew ISO/CUE" in (item.ra_hash_error or "") else "Translation" if re.search(r"\((?:English|Translation|English Translation)\)", item.filename, re.I) else "Unlicensed" if "(Unl)" in item.filename else "Retail"
             disc_cell += ' <span class="pill">' + escape(release_type) + '</span>'
