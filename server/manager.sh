@@ -1288,10 +1288,14 @@ sega32x_audit() {
     return 1
   fi
   mkdir -p "$HOME/retrodb-exports" || return 1
+  local dat_args=()
+  if sudo python3 "$HERE/nointro_cache.py" sega32x; then
+    dat_args=(--no-intro /var/cache/retrodb/providers/nointro/sega32x.dat)
+  fi
   ( umask 077; sudo python3 "$HERE/report_32x_audit.py" \
       --root "$root" --ra-catalogue "$catalogue" \
       --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
-      --output "$report" ) || return 1
+      "${dat_args[@]}" --output "$report" ) || return 1
   sudo chown "$(id -un):$(id -gn)" "$report" || return 1
   chmod 0600 "$report" || return 1
   # Stage under the service account: it cannot read $HOME directly.
@@ -1758,7 +1762,7 @@ sg1000_audit() {
   fi
   mkdir -p "$HOME/retrodb-exports" || return 1
   local dat_args=()
-  if sudo test -r /var/cache/retrodb/providers/nointro/sg1000.dat; then
+  if sudo python3 "$HERE/nointro_cache.py" sg1000; then
     dat_args=(--no-intro /var/cache/retrodb/providers/nointro/sg1000.dat)
   else
     echo "[INFO] Optional No-Intro DAT missing; RA hash audit only."
