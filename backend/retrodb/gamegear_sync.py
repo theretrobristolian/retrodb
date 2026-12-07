@@ -27,7 +27,7 @@ ACCEPTED = {
 ROOT_RELATIVE = Path("roms/sega/gamegear")
 
 
-def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
+def sync(audit_path: Path, mount_root: Path, journal: Path | None = None) -> tuple[int, int]:
     with audit_path.open(newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
         required = {"relative_path", "status", "ra_md5", "ra_game_id", "ra_title",
@@ -77,7 +77,7 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
                                 release_date=date(1990, 10, 6))
             session.add(platform)
             session.flush()
-        by_path = reconcile(session, source.id, platform.id, mount_root, ROOT_RELATIVE, records, paths, stat_map)
+        by_path = reconcile(session, source.id, platform.id, mount_root, ROOT_RELATIVE, records, paths, stat_map, journal=journal)
         seen = set()
         for row, relative in zip(records, paths):
             db_path = (ROOT_RELATIVE / relative).as_posix()
@@ -146,11 +146,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--audit", required=True, type=Path)
     parser.add_argument("--mount-root", required=True, type=Path)
+    parser.add_argument("--journal", type=Path)
     parser.add_argument("--env-file", type=Path,
                         default=Path("/etc/retrodb/retrodb.env"))
     args = parser.parse_args()
     load_environment_file(args.env_file)
-    count, missing = sync(args.audit, args.mount_root)
+    count, missing = sync(args.audit, args.mount_root, args.journal)
     print(f"[OK] Sega Game Gear portal sync: {count} ROMs indexed, {missing} removed ROMs marked missing.")
     print("[INFO] ROM collection remained read-only; only RetroDB database metadata updated.")
 
