@@ -447,6 +447,7 @@ export_csv() {
     'Sega|Model 2|roms/sega/model2|model2_audit|RetroDB-Sega-Model-2.csv|'
     'Sega|Model 3|roms/sega/model3|model3_audit|RetroDB-Sega-Model-3.csv|'
     'Sammy|Atomiswave|roms/sega/atomiswave|atomiswave_audit|RetroDB-Sega-Atomiswave.csv|'
+    'Nintendo|Game Boy|roms/nintendo/gameboy|gameboy_audit|RetroDB-Nintendo-Game Boy-Audit.csv|'
     'Nintendo|GameCube|roms/nintendo/gamecube/iso|gamecube_audit|RetroDB-Nintendo-GameCube.csv|gc_csv'
     'Nintendo|Wii|roms/nintendo/wii|wii_audit|RetroDB-Nintendo-Wii-Audit.csv|wii_csv'
     'Microsoft|Xbox|roms/microsoft/xbox|xbox_audit||'
@@ -1309,6 +1310,139 @@ sega32x_audit() {
   echo "[READY] $report"
   echo '[READY] Sega 32X games published at /library/sega-32x and /consoles'
   echo '[INFO] Read-only: no ZIP files renamed, replaced or edited.'
+}
+
+gameboy_audit() {
+  local root="$MOUNT/roms/nintendo/gameboy"
+  local catalogue="/var/cache/retrodb/providers/retroachievements/gameboy.json"
+  local report="$HOME/retrodb-exports/RetroDB-Nintendo-Game Boy-Audit.csv"
+  mount_ready || return 1
+  echo '[CHECK] Read-only Nintendo Game Boy ROM inventory / RetroAchievements compatibility'
+  if ! sudo test -d "$root"; then
+    echo "[ERROR] Nintendo Game Boy folder not found: $root" >&2
+    echo '[INFO] Check the RetroNAS ROM layout; no files were changed.'
+    return 1
+  fi
+  if ! sudo test -r /etc/retrodb/retrodb.env; then
+    echo '[ERROR] Missing RetroDB RetroAchievements credentials config.' >&2
+    return 1
+  fi
+  # The service account may not traverse the invoking user's home checkout.
+  # Always load the deployed backend from /opt/retrodb, as other RA actions do.
+  if ! sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+      -c 'from retrodb.cli import main; import retrodb.cli as cli; assert "ra-sync-gameboy" in __import__("inspect").getsource(cli.main)'; then
+    echo '[ERROR] Deployed backend does not yet contain the Nintendo Game Boy audit command.' >&2
+    echo '[NEXT] From your checkout run: sudo bash server/deploy.sh' >&2
+    echo '[INFO] Deployment restarts the RetroDB service; plan accordingly.' >&2
+    return 1
+  fi
+  # Cache as service user, same as the existing RA sync. Does not sync PS1/PS2.
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-gameboy || return 1
+  # The service-owned cache may be 0750 and invisible to the invoking user.
+  # Use privileged existence/read checks as with the other RA catalogue audits.
+  if ! sudo test -r "$catalogue"; then
+    echo "[ERROR] Nintendo Game Boy RA catalogue unavailable to the audit: $catalogue" >&2
+    echo '[NEXT] Inspect its location with: sudo ls -l /var/cache/retrodb/providers/retroachievements/gameboy.json' >&2
+    return 1
+  fi
+  mkdir -p "$HOME/retrodb-exports" || return 1
+  local dat_args=()
+  if sudo test -r /var/cache/retrodb/providers/nointro/gameboy.dat; then
+    dat_args=(--no-intro /var/cache/retrodb/providers/nointro/gameboy.dat)
+  else
+    echo "[INFO] Optional No-Intro DAT missing; RA hash audit only."
+  fi
+  ( umask 077; sudo python3 "$HERE/report_gameboy_audit.py" \
+      --root "$root" --ra-catalogue "$catalogue" \
+      --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
+      "${dat_args[@]}" --output "$report" --quiet ) || return 1
+  echo "[OK] ROM hashes collected; retrieving registered release descriptions."
+  # Fetch release names for exact local matches via the service-owned cache.
+  local naming_stage="/var/lib/retrodb/reports/gameboy-naming.csv"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$naming_stage" || return 1
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.cli --env-file /etc/retrodb/retrodb.env ra-sync-gameboy --audit "$naming_stage" || { sudo rm -f "$naming_stage"; return 1; }
+  sudo rm -f "$naming_stage"
+  ( umask 077; sudo python3 "$HERE/report_gameboy_audit.py" \
+      --root "$root" --ra-catalogue "$catalogue" \
+      --ra-hashes-dir /var/cache/retrodb/providers/retroachievements/games \
+      "${dat_args[@]}" --output "$report" --enrich-existing ) || return 1
+  sudo chown "$(id -un):$(id -gn)" "$report" || return 1
+  chmod 0600 "$report" || return 1
+  # Stage under the service account: it cannot read $HOME directly.
+  local staged="/var/lib/retrodb/reports/gameboy-portal-sync.csv"
+  sudo install -d -o retrodb -g retrodb -m 0750 /var/lib/retrodb/reports || return 1
+  sudo install -m 0600 -o retrodb -g retrodb "$report" "$staged" || return 1
+  local sync_status=0
+  sudo -u retrodb env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.gameboy_sync --audit "$staged" --mount-root "$MOUNT" || sync_status=$?
+  sudo rm -f "$staged"
+  if [[ "$sync_status" -ne 0 ]]; then
+    echo '[ERROR] Nintendo Game Boy CSV was generated, but the website database was not updated.' >&2
+    echo '[INFO] The ROM collection remains unchanged.' >&2
+    return "$sync_status"
+  fi
+  echo "[READY] $report"
+  echo '[READY] Nintendo Game Boy games published at /library/gameboy and /consoles'
+  echo '[INFO] Read-only: no ROM files renamed, replaced or edited.'
+}
+
+gameboy_rename() {
+  local root="$MOUNT/roms/nintendo/gameboy"
+  local catalogue="/var/cache/retrodb/providers/retroachievements/gameboy.json"
+  local hashes="/var/cache/retrodb/providers/retroachievements/games"
+  local rwroot="$PILOT_ROOT/roms/nintendo/gameboy"
+  local source answer journal result=0
+
+  mount_ready || return 1
+  sudo test -d "$root" || { echo '[STOP] Sega GAME BOY directory missing; mount RetroNAS first.'; return 1; }
+  sudo test -r "$catalogue" || {
+    echo '[INFO] The GAME BOY RA catalogue is missing; auditing first.'
+    gameboy_audit || return 1
+  }
+  echo '[PREVIEW] Exact hash-backed release filenames; existing alphabetical folders preserved.'
+  echo '[INFO] ROM bytes are unchanged. Unverified names are left for review.'
+  local preview_status=0
+  sudo python3 "$HERE/gameboy_rename.py" preview \
+    --root "$root" --ra-catalogue "$catalogue" \
+    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gameboy.dat || preview_status=$?
+  if [[ "$preview_status" -eq 3 ]]; then echo "[OK] No eligible renames."; return 0; fi
+  (( preview_status == 0 )) || return "$preview_status"
+  echo
+  prompt_read 'Type RENAME GAME BOY to apply eligible ROM-only renames (Enter cancels): ' answer
+  [[ "$answer" == "RENAME GAME BOY" ]] || { echo 'Cancelled; no changes made.'; return 0; }
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then
+    echo '[STOP] Temporary writable RetroNAS mount already active; do not proceed.'
+    return 1
+  fi
+  mkdir -p -m 0700 "$HOME/retrodb-exports/gameboy-rename-journals" || return 1
+  journal="$HOME/retrodb-exports/gameboy-rename-journals/rename-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.json"
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  sudo python3 "$HERE/gameboy_rename.py" apply \
+    --root "$rwroot" --ra-catalogue "$catalogue" \
+    --ra-hashes-dir "$hashes" --no-intro /var/cache/retrodb/providers/nointro/gameboy.dat --journal "$journal" --confirm "RENAME GAME BOY" || result=$?
+  sudo umount "$PILOT_ROOT" || {
+    echo '[WARNING] Temporary writable mount remains active! Unmount it before retrying.'
+    return 1
+  }
+  (( result == 0 )) || {
+    echo "[STOP] Rename failed or was interrupted. Inspect journal (if created): $journal"
+    return "$result"
+  }
+  if sudo test -f "$journal"; then
+    sudo chown "$(id -un):$(id -gn)" "$journal" || return 1
+    chmod 0600 "$journal" || return 1
+    echo "[READY] Rename journal: $journal"
+    echo '[NEXT] Re-running GAME BOY audit to refresh web catalogue paths.'
+    gameboy_audit
+  else
+    echo '[OK] No eligible ROM renames; no journal was necessary.'
+  fi
 }
 
 mastersystem_audit() {
@@ -2648,6 +2782,7 @@ rename_menu() {
     echo ' 14) Microsoft Xbox - Convert extracted z-files folders to XISO (temporary)'
     echo ' 15) Sega Game Gear - Exact hash-backed ROM names (preview first)'
     echo ' 16) Sega Master System - Exact hash-backed ROM names (preview first)'
+    echo ' 17) Nintendo Game Boy - Exact hash-backed ROM names (preview first)'
     echo '  0) Back to main menu'
     echo
     prompt_read 'Platform: ' platform_choice || return 0
@@ -2668,6 +2803,7 @@ rename_menu() {
       14) run xbox_import_folders ;;
       15) run gamegear_rename ;;
       16) run mastersystem_rename ;;
+      17) run gameboy_rename ;;
       0|q|Q) return 0 ;;
       '') continue ;;
       *) echo 'Invalid option.' ;;
@@ -2722,6 +2858,8 @@ case "${1:-menu}" in
   wii-metadata-export) wii_metadata_export "${@:2}" ;;
   wii-art) wii_art ;;
   sg1000-audit) sg1000_audit ;;
+  gameboy-audit) gameboy_audit ;;
+  gameboy-rename) gameboy_rename ;;
   mastersystem-audit) mastersystem_audit ;;
   mastersystem-rename) mastersystem_rename ;;
   gamegear-audit) gamegear_audit ;;
