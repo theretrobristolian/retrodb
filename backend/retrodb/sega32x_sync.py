@@ -119,6 +119,9 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
                 detail += "; Compatible alternate ZIP: " + row["local_verified_variant"]
             if row.get("suggested_ra_game_id"):
                 detail += "; Suggested RA ID: " + row["suggested_ra_game_id"]
+            detail += "; No-Intro DAT: " + (row.get("dat_status") or "NOT_CHECKED")
+            if row.get("dat_name"):
+                detail += "; DAT release: " + row["dat_name"]
             item.ra_hash_error = detail.strip("; ")[:500] or None
             item.ra_hashed_at = now if item.ra_hash else None
             count += 1
