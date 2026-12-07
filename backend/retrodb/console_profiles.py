@@ -598,10 +598,10 @@ PROFILES["master-system"] = {
 }
 
 HARDWARE_NAMES["gameboy"] = "Nintendo Game Boy"
-HARDWARE_NAMES["gameboy-color"] = "Nintendo Game Boy Color"
+HARDWARE_NAMES["gameboycolor"] = "Nintendo Game Boy Color"
 PROFILES["gameboy"] = {
     "uk": "1990", "jp": "21 April 1989", "us": "1989",
-    "generation": "Fourth", "predecessor": None, "successor": "gameboy-color",
+    "generation": "Fourth", "predecessor": None, "successor": "gameboycolor",
     "overview": "Nintendo's original monochrome handheld. RetroDB indexes raw .gb ROMs and verifies registered RetroAchievements hashes.",
     "cpu": "Sharp SM83-compatible 8-bit processor, 4.19 MHz",
     "memory": "8 KiB work RAM; 8 KiB video RAM",
@@ -611,3 +611,24 @@ PROFILES["gameboy"] = {
     "revisions": "DMG-01, Game Boy Pocket, Game Boy Light",
     "guides": ["Keep alphabetical folders intact", "Verify ROM MD5 against No-Intro and RetroAchievements"]
 }
+
+HARDWARE_NAMES["gameboyadvance"] = "Nintendo Game Boy Advance"
+PROFILES["gameboycolor"] = {
+    "uk": "1998", "jp": "21 October 1998", "us": "1998",
+    "generation": "Fifth", "predecessor": "gameboy", "successor": "gameboyadvance",
+    "overview": "Nintendo colour handheld with backward compatibility for Game Boy cartridges.",
+    "cpu": "Sharp SM83-compatible 8-bit processor, up to 8.39 MHz",
+    "memory": "32 KiB work RAM; 16 KiB video RAM", "media": "Game Boy and Game Boy Color cartridges",
+    "video": "160 × 144 colour LCD", "audio": "Four sound channels", "revisions": "CGB-001",
+    "guides": ["Verify raw .gbc ROM MD5 against No-Intro and RetroAchievements"]
+}
+PROFILES["gameboyadvance"] = {
+    "uk": "2001", "jp": "21 March 2001", "us": "2001",
+    "generation": "Sixth", "predecessor": "gameboycolor", "successor": "nintendo-ds",
+    "overview": "Nintendo's 32-bit handheld, with backward compatibility on original and SP models.",
+    "cpu": "ARM7TDMI, 16.78 MHz", "memory": "256 KiB external and 32 KiB internal work RAM; 96 KiB VRAM",
+    "media": "Game Boy Advance cartridges", "video": "240 × 160 colour LCD", "audio": "Stereo PCM and legacy sound channels",
+    "revisions": "AGB-001, Game Boy Advance SP, Game Boy Micro",
+    "guides": ["Verify raw .gba ROM MD5 against No-Intro and RetroAchievements"]
+}
+HARDWARE_NAMES.setdefault("nintendo-ds", "Nintendo DS")
