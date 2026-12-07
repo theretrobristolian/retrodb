@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import unicodedata
 import zipfile
+import xml.etree.ElementTree as ET
 
 MAX_ROM = 64 * 1024 * 1024
 ROM_SUFFIXES = {".32x", ".bin", ".md", ".smd", ".gen"}
@@ -23,7 +24,7 @@ FIELDS = [
     "ra_title", "ra_achievements", "suggested_ra_game_id",
     "suggested_ra_title", "suggested_release", "suggested_region",
     "suggestion_evidence", "local_verified_variant",
-    "ra_supported_md5", "reason",
+    "ra_supported_md5", "reason", "dat_status", "dat_name", "canonical_name",
 ]
 
 def title_key(title):
@@ -226,8 +227,35 @@ def main():
     parser.add_argument("--ra-catalogue", type=Path, required=True)
     parser.add_argument("--ra-hashes-dir", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--no-intro", type=Path)
     args = parser.parse_args()
     rows = audit(args.root, args.ra_catalogue, args.ra_hashes_dir)
+    for row in rows:
+        row["dat_status"] = "NOT_CHECKED"
+        row["dat_name"] = ""
+    if args.no_intro:
+        by_md5 = defaultdict(set)
+        for game in ET.parse(args.no_intro).getroot():
+            if game.tag not in ("game", "machine"):
+                continue
+            for rom in game.findall("rom"):
+                md5 = rom.get("md5", "")
+                filename = rom.get("name", "")
+                if HASH.fullmatch(md5) and Path(filename).suffix.lower() in (".32x",):
+                    by_md5[md5.lower()].add(Path(filename).stem)
+        for row in rows:
+            matches = by_md5.get(row["ra_md5"], set())
+            row["dat_status"] = "EXACT" if len(matches) == 1 else "AMBIGUOUS" if matches else "UNMATCHED" if row["ra_md5"] else "NOT_HASHED"
+            if len(matches) == 1:
+                name = next(iter(matches))
+                row["dat_name"] = name
+                row["canonical_name"] = name
+                row["display_title"] = filename_title(name + ".32x")
+                row["title_source"] = "No-Intro MD5"
+                row["region"] = filename_region(name)
+        counts = Counter(row["dat_status"] for row in rows)
+        print(f"[DAT] Local ROMs: {counts['EXACT']} verified | {counts['UNMATCHED']} unmatched | {counts['AMBIGUOUS']} ambiguous | {counts['NOT_HASHED']} not hashed")
+        print(f"[DAT] Verified without exact RA match: {sum(row['dat_status'] == 'EXACT' and not row['ra_game_id'] for row in rows)}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
