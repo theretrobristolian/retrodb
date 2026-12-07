@@ -2873,6 +2873,13 @@ case "${1:-menu}" in
   wii-audit) wii_audit ;;
   wii-metadata-export) wii_metadata_export "${@:2}" ;;
   wii-art) wii_art ;;
+  media-verify)
+    mount_ready || exit 1
+    mkdir -p "$HOME/retrodb-exports/media-verification" || exit 1
+    sudo python3 "$HERE/media_verify.py" --mount "$MOUNT" --output "$HOME/retrodb-exports/media-verification" "${@:2}"
+    result=$?
+    sudo chown -R "$(id -un):$(id -gn)" "$HOME/retrodb-exports/media-verification"
+    exit "$result" ;;
   sg1000-audit) sg1000_audit ;;
   sega32x-audit|32x-audit) mount_ready && sega32x_audit ;;
   sega32x-rename|32x-rename) sega32x_rename ;;
