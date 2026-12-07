@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 
 SYSTEMS = {
     "gameboy": ("Nintendo - Game Boy", ".gb"),
+    "gameboycolor": ("Nintendo - Game Boy Color", ".gbc"),
+    "gameboyadvance": ("Nintendo - Game Boy Advance", ".gba"),
     "sg1000": ("Sega - SG-1000", (".sg", ".sf")),
     "sega32x": ("Sega - 32X", ".32x"),
     "gamegear": ("Sega - Game Gear", ".gg"),
@@ -85,7 +87,7 @@ def valid(path, system):
         label, suffix = SYSTEMS[system]
         root = ET.parse(path).getroot()
         name = root.findtext("header/name", "").casefold()
-        expected = label.casefold() if system in DISC_SYSTEMS else {"gameboy": "game boy", "gamegear": "game gear", "mastersystem": "master system", "sg1000": "sg-1000", "sega32x": "32x"}[system]
+        expected = label.casefold() if system in DISC_SYSTEMS else {"gameboy": "game boy", "gameboycolor": "game boy color", "gameboyadvance": "game boy advance", "gamegear": "game gear", "mastersystem": "master system", "sg1000": "sg-1000", "sega32x": "32x"}[system]
         if expected not in name or (system == "gameboy" and re.search(r"game boy (color|colour|advance)", name)):
             return False
         return any(re.fullmatch(r"[0-9a-fA-F]{32}", r.get("md5", "")) and r.get("name", "").lower().endswith(suffix) for r in root.iter("rom"))
