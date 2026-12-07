@@ -9,6 +9,7 @@ import json
 import os
 import re
 import socket
+import time
 from functools import lru_cache
 from html import escape
 from pathlib import Path
@@ -37,10 +38,12 @@ def linked_user(local_user: str) -> str | None:
     except (OSError, ValueError, TypeError):
         return None
 
-@lru_cache(maxsize=96)
 def _fetch_profile(username: str, key: str) -> dict:
-    # Cache in-process at most one worker lifetime, rather than leaking secrets
-    # to disk. A restart refreshes values.
+    return _fetch_profile_cached(username, key, int(time.monotonic() // 60))
+
+@lru_cache(maxsize=96)
+def _fetch_profile_cached(username: str, key: str, minute: int) -> dict:
+    # Short-lived in-process cache; no API credentials written to disk.
     with httpx.Client(timeout=6, follow_redirects=False) as client:
         response = client.get(PROFILE_API, params={"u": username, "y": key},
                               headers={"User-Agent": "RetroDB/0.1"})
@@ -148,6 +151,7 @@ def my_profile(request: Request):
                if avatar else '')
     points = data.get("TotalPoints", "—")
     softcore = data.get("TotalSoftcorePoints", "—")
+    retro_points = data.get("TotalTruePoints", "—")
     motto = str(data.get("Motto") or "")
     def number(value):
         try:
@@ -161,9 +165,10 @@ def my_profile(request: Request):
             f'<a class="btn" href="https://retroachievements.org/user/{quote(display)}" '
             'target="_blank" rel="noopener noreferrer">View RA profile ↗</a></div></div>'
             f'<div class="grid" style="margin-top:18px"><div class="card"><div class="label">Hardcore points</div>'
-            f'<div class="metric">{number(points)}</div></div>'
+            f'<div class="metric" style="color:#78baff">{number(points)}</div></div>'
             f'<div class="card"><div class="label">Softcore points</div>'
-            f'<div class="metric">{number(softcore)}</div></div></div>'
+            f'<div class="metric">{number(softcore)}</div></div>'
+            f'<div class="card"><div class="label">RetroPoints</div><div class="metric">{number(retro_points)}</div></div></div>'
             f'{warning}<div class="card" style="margin-top:18px"><h2>xeRAbora</h2>'
             '<p>The xeRAbora server uses a shared active PS2 player. Switching can interrupt an active game.</p>'
             + (f'<div class="player-switch"><div><div class="eyebrow">Linked player</div>'
