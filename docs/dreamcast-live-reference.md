@@ -52,7 +52,38 @@ the bytes actually present in the locally supplied copies and their claimed
 variant. CDI and GDI are distinct layouts. None of these hashes establishes
 live server connectivity, RetroAchievements eligibility, or a successful patch
 test. Unknown archives are fingerprinted but not attributed to Dreamcast Live.
-The importer does not yet apply these hashes to library rows.
+## Published reference and library matching
+
+The [community register](dreamcast-live-reference.json) contains 28 locally
+supplied archives, including 13 GDI releases with both CHD SHA-1 values from
+chdman 0.276 and 15 CDI images. The PSO patcher is classified as a boot utility
+based on the supplied archive/member names and the Dreamcast Live listing, not
+as a patched game. Four listed variants were absent; see the explicit
+`missing_listed_archives` array. No archive contents are distributed.
+
+Run `retrodb dreamcast-audit` after deployment to match the active library.
+For GDI the matcher first compares ordered geometry and file sizes, then hashes
+tracks only for potential reference layouts. CDI requires a full SHA-256 match;
+only reference-matched CDIs are indexed by this audit, and RA is not checked for
+CDI. CHDs must match both SHA-1 fields and pass `chdman verify`; a header match
+alone is insufficient. Other ISO members of GDI archives are tracks, not
+standalone reference images. Rename/import workflows remain CHD/GDI-only.
+
+Results (including nonmatches) are cached by path, all member stat signatures
+(size, nanosecond mtime/ctime, device and inode) and catalogue SHA-256 in
+`/var/cache/retrodb/dreamcast-reference`. A changed file or catalogue causes
+re-evaluation. Cache failures fall back to fresh matching; verification
+failures are not cached. On filesystems with weak change timestamps, use a
+forced reference recheck by passing `--recheck-reference` directly to
+`server/report_dreamcast_audit.py` with its usual audit arguments.
+This cache is independent of the existing RA hash workflow.
+
+The web interface shows exact reference names, variants and verification method;
+green Patch means an exact network-modified reference match. Filename-only
+labels are amber. A matched patch does not establish that the private server or
+the specific emulator configuration works. Reference region hints do not prove
+hardware region restrictions; the PBA custom image removes region protection.
+No ROM renames, patch application, or image modifications are performed.
 
 ## Sharing the register
 

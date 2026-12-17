@@ -169,6 +169,7 @@ class OnlineCapability:
     patches: tuple[str, ...] = ()
     community: str = ""
     patch_available: str = ""
+    reference: dict | None = None
 
     @property
     def label(self) -> str:
@@ -363,8 +364,22 @@ def _service_match(index, key, regions):
     return ""
 
 
-def classify(filename: str, alternative_title: str = "") -> OnlineCapability:
-    return replace(_classify(filename, alternative_title), patches=patch_tags(filename))
+def classify(filename: str, alternative_title: str = "", reference: dict | None = None) -> OnlineCapability:
+    tags = patch_tags(filename)
+    if reference:
+        # A verified release takes precedence over a misleading local filename.
+        title = reference["title"]
+        region = reference.get("region")
+        if title == "Golf Shiyouyo 2":
+            title = "Golf Shiyouyo 2 The New Challenge"
+        # No source-region claim for custom Quake editions or utilities.
+        result = _classify(f"{title} ({region})", title) if region else _classify(filename, title)
+        if reference["modification"] == "utility":
+            result = OnlineCapability("na", reason="Reference-identified utility, not a multiplayer game.")
+        tags = ("DREAMPI",) if reference["modification"] == "network" and reference["title"] != "PBA Tour Bowling 2001" else ()
+        return replace(result, patches=tags, reference=reference)
+    return replace(_classify(filename, alternative_title), patches=tags)
+
 
 
 # Only collapse known equivalent names. Do not use the first alias of every
@@ -378,8 +393,20 @@ _DISPLAY_REGIONS = set(_REGION) | {"asia", "brazil", "france", "germany", "spain
 _DISPLAY_QUALIFIER = re.compile(r"\((?:Disc\s+\d+[^)]*|Rev[^)]*|v\d[^)]*|Version[^)]*|Alt[^)]*)\)", re.I)
 
 
-def display_name(filename: str, title: str = "") -> str:
+def display_name(filename: str, title: str = "", reference: dict | None = None) -> str:
     """Clean presentation only; preserve local edition identifiers and patch labels."""
+    if reference:
+        title = reference["title"]
+        variant = reference["variant"]
+        if reference["modification"] == "network":
+            if title == "PBA Tour Bowling 2001":
+                return title + " (DC Now)"
+            if "English" in variant:
+                title += " (English)"
+            return title + " (DREAMPI)"
+        if reference["modification"] in ("translation", "mod"):
+            return f"{title} ({variant})"
+        return title
     stem = re.sub(r"\.(?:chd|gdi|cdi|cue|iso|zip)$", "", filename, flags=re.I)
     def clean(value):
         value = _PATCH.sub(" ", value)
@@ -423,8 +450,15 @@ def indicators(capability: OnlineCapability) -> tuple[Indicator, ...]:
                                f"Original release: {label} " + ("supported (not a modern server test)" if label in c.connection else "not listed as supported"))
                      for label in ("BBA", "Modem"))
 
-    if "DREAMPI" in c.patches:
-        patch = Indicator("Patch", "green", "DreamPi patch label found in this filename; image contents not verified")
+    verified_network = bool(c.reference and c.reference["modification"] == "network")
+    verified_dreampi = verified_network and c.reference["title"] != "PBA Tour Bowling 2001"
+    if verified_network:
+        patch = Indicator("Patch", "green", "Exact Dreamcast Live reference match: " +
+                          c.reference["variant"] + " (" + c.reference["method"] + "); connectivity not tested")
+    elif "DREAMPI" in c.patches:
+        patch = Indicator("Patch", "amber", "DreamPi patch filename label only; no exact reference match")
+    elif c.reference and c.reference["modification"] != "network":
+        patch = Indicator("Patch", "na" if not active else "red", "Exact reference match is a translation, mod or utility, not a network patch")
     elif c.patch_available in ("redirect", "optional"):
         patch = Indicator("Patch", "amber", "Dreamcast Live lists a " +
                           ("server-redirection patch" if c.patch_available == "redirect" else "custom optional image") +
@@ -445,10 +479,10 @@ def indicators(capability: OnlineCapability) -> tuple[Indicator, ...]:
     elif c.community == "wip":
         dp = Indicator("DreamPi", "amber", "Community server restoration is work in progress")
     elif c.community == "live":
-        if c.dreampi == "Patch-required" and "DREAMPI" not in c.patches:
+        if c.dreampi == "Patch-required" and not verified_dreampi:
             dp = Indicator("DreamPi", "amber", "Server reported online; DreamPi patch required, local patch not identified")
         elif c.dreampi == "Patch-required":
-            dp = Indicator("DreamPi", "green", "Server reported online; required DreamPi patch is indicated by filename; image and connection not verified")
+            dp = Indicator("DreamPi", "green", "Server reported online; exact Dreamcast Live patch reference verified; local connection not tested")
         elif c.dreampi and c.dreampi != "Region check":
             dp = Indicator("DreamPi", "green", "Server reported online and DreamPi setup documented; local test outstanding" +
                            ("; optional patch/date workaround" if c.dreampi == "Patch-optional" else "") +
@@ -476,16 +510,22 @@ FILTERS = (("all", "All games"), ("candidate", "Online candidates"),
            ("bba", "BBA-capable"), ("modem", "Modem-capable"),
            ("dcnet", "DCNet candidates"), ("dreampi", "DreamPi candidates"),
            ("dreampi-ready", "DreamPi ready to try"), ("patch-required", "DreamPi patch required"),
-           ("patch-available", "DreamPi patched image available"), ("dreampi-patched", "DreamPi-labelled images"),
-           ("patched", "All labelled patched editions"),
+           ("patch-available", "DreamPi patched image available"), ("dreampi-patched", "DreamPi labelled or verified"),
+           ("reference-verified", "Exact Dreamcast Live reference"),
+           ("patch-verified", "Verified network patches"),
+           ("patched", "All labelled or verified patched editions"),
            ("review", "Needs review"), ("na", "N/A"))
 
 
 def matches_filter(capability: OnlineCapability, selected: str) -> bool:
     if selected == "all":
         return True
+    if selected == "reference-verified":
+        return bool(capability.reference)
+    if selected == "patch-verified":
+        return bool(capability.reference and capability.reference["modification"] == "network")
     if selected == "patched":
-        return bool(capability.patches)
+        return bool(capability.patches) or matches_filter(capability, "patch-verified")
     if selected == "dcnet":
         return bool(capability.dcnet) and not capability.dcnet.startswith("Review")
     if selected == "dreampi":

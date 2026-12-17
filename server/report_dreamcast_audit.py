@@ -9,10 +9,11 @@ from collections import Counter
 from pathlib import Path
 from dreamcast_rename import discover, tracks, regular, canonical
 from report_megacd_audit import HASH
+from dreamcast_reference_match import ReferenceMatcher
 
 FIELDS = ("source","format","destination","status","reason","size_bytes","title",
           "filename","ra_hash","ra_game_id","ra_title","ra_status","collection_status",
-          "candidate_ra_id","local_alternative","flycast_online")
+          "candidate_ra_id","local_alternative","flycast_online","dreamcast_reference")
 
 def title_key(title):
     # Preserve disc numbers, hardware and special-build qualifiers.
@@ -46,14 +47,14 @@ def reconcile(rows, games):
         else:
             r.update(collection_status="REVIEW",reason="No unique catalogue title candidate")
 
-def audit(root, hasher, games):
+def audit(root, hasher, games, reference=None):
     lookup={}
     for g in games:
         for h in g.get("Hashes",[]):
             if isinstance(h,str) and HASH.fullmatch(h):
                 lookup.setdefault(h.lower(),{})[str(g["ID"])]=g
     rows=[]
-    for p in discover(root):
+    for p in discover(root, (".chd", ".gdi", ".cdi") if reference else (".chd", ".gdi")):
         r=dict.fromkeys(FIELDS,"")
         r.update(source=p.relative_to(root).as_posix(), format=p.suffix.lower()[1:],filename=p.name,
                  title=p.stem,status="REVIEW",ra_status="NOT_CHECKED",flycast_online="NOT_TESTED")
@@ -64,11 +65,24 @@ def audit(root, hasher, games):
             members=[p]
             if r["format"]=="gdi":
                 members.extend(p.parent/n for n in tracks(p))
-            else:
+            elif r["format"]=="chd":
                 with p.open("rb") as f:
                     if f.read(8)!=b"MComprHD":
                         raise ValueError("Invalid CHD header")
+            if reference:
+                try:
+                    match = reference.match(p, members)
+                    if match:
+                        r["dreamcast_reference"] = json.dumps(match, ensure_ascii=True)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    reference.errors += 1
+            if r["format"] == "cdi" and not r["dreamcast_reference"]:
+                r["reason"] = "CDI not in exact reference catalogue; not indexed"
+                continue
             r.update(status="VALID",size_bytes=sum(x.stat().st_size for x in members))
+            if r["format"] == "cdi":
+                r["reason"] = "Exact CDI reference; RA not checked for this format"
+                continue
             try:
                 title=canonical(p.stem)
                 r["destination"]=f'{r["format"]}/{title}/{title}.{r["format"]}'
@@ -102,13 +116,21 @@ def main():
     p.add_argument("--hasher",type=Path,required=True)
     p.add_argument("--ra-catalogue",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--recheck-reference", action="store_true")
     a=p.parse_args()
     if not a.root.is_dir() or a.root.is_symlink():
         p.error("Dreamcast root unavailable")
     games=json.loads(a.ra_catalogue.read_text())
     if not isinstance(games,list) or not games or any(int(g.get("ConsoleID",40))!=40 for g in games):
         p.error("Invalid Dreamcast catalogue")
-    rows=audit(a.root,a.hasher,games)
+    try:
+        reference = ReferenceMatcher(a.root, force=a.recheck_reference)
+    except (OSError, ValueError) as exc:
+        p.error(f"Dreamcast reference catalogue unavailable: {exc}")
+    try:
+        rows=audit(a.root,a.hasher,games,reference)
+    finally:
+        reference.report()
     with a.output.open("w",newline="",encoding="utf-8") as f:
         w=csv.DictWriter(f,FIELDS)
         w.writeheader()

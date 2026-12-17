@@ -80,7 +80,7 @@ class DreamcastOnlineTests(unittest.TestCase):
         self.assertEqual(states("4x4 Evolution (USA).gdi"), ("red", "green", "red", "green", "green"))
         # DreamPi patch label is not verification of the patched disc.
         self.assertEqual(states("Daytona USA 2001 (Japan).gdi"), ("red", "green", "amber", "amber", "amber"))
-        self.assertEqual(states("Daytona USA 2001 (Japan) (DREAMPI).gdi"), ("red", "green", "green", "green", "amber"))
+        self.assertEqual(states("Daytona USA 2001 (Japan) (DREAMPI).gdi"), ("red", "green", "amber", "amber", "amber"))
         self.assertEqual(states("Daytona USA 2001 (Japan) (DCNET).gdi"), ("red", "green", "amber", "amber", "amber"))
         self.assertEqual(states("Quake III Arena (USA).chd")[:4], ("green", "green", "red", "green"))
         self.assertEqual(states("Gundam Battle Online (Japan).gdi")[3], "red")
@@ -91,6 +91,23 @@ class DreamcastOnlineTests(unittest.TestCase):
         self.assertEqual(states("Outtrigger (Japan).gdi")[-1], "green")
         self.assertEqual(states("Sonic Adventure (USA).gdi")[3], "amber")
         self.assertEqual(states("Sega Tetris (Japan).gdi")[2:4], ("amber", "green"))
+
+    def test_verified_reference_precedes_filename(self):
+        ref = {"archive": "daytona_jp_patched_gdi.zip", "title": "Daytona USA 2001",
+               "region": "Japan", "method": "CHD_VERIFIED", "variant": "Japanese private-server patch",
+               "modification": "network"}
+        result = classify("wrong name.chd", "", ref)
+        self.assertEqual(result.kind, "multiplayer")
+        self.assertEqual(indicators(result)[2].state, "green")
+        self.assertEqual(indicators(result)[3].state, "green")
+        self.assertTrue(matches_filter(result, "patch-verified"))
+        self.assertTrue(matches_filter(result, "reference-verified"))
+        self.assertEqual(display_name("wrong name.chd", reference=ref), "Daytona USA 2001 (DREAMPI)")
+        translation = dict(ref, title="Culdcept II", modification="translation", variant="English translation")
+        result = classify("wrong (DREAMPI).cdi", "", translation)
+        self.assertNotIn("DREAMPI", result.patches)
+        self.assertFalse(matches_filter(result, "patch-verified"))
+        self.assertEqual(indicators(result)[2].state, "red")
 
     def test_download_reference_not_generic_mod_or_boot_disc(self):
         self.assertTrue(matches_filter(classify("Rune Jade (Japan).chd"), "patch-available"))
@@ -103,7 +120,7 @@ class DreamcastOnlineTests(unittest.TestCase):
         self.assertFalse(matches_filter(classify("Sega Tetris (Japan) (DCNET).chd"), "dreampi-patched"))
         self.assertTrue(matches_filter(classify("4x4 Evo (USA).gdi"), "dreampi-ready"))
         self.assertFalse(matches_filter(classify("Rune Jade (Japan).gdi"), "dreampi-ready"))
-        self.assertTrue(matches_filter(classify("Rune Jade (Japan) (DREAMPI).gdi"), "dreampi-ready"))
+        self.assertFalse(matches_filter(classify("Rune Jade (Japan) (DREAMPI).gdi"), "dreampi-ready"))
         self.assertFalse(matches_filter(classify("Gundam Battle Online (Japan).gdi"), "dreampi"))
 
 

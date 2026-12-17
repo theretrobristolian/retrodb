@@ -1,0 +1,2310 @@
+{
+  "archives": [
+    {
+      "archive": "aero-fsd-patched-cdi.zip",
+      "archive_hashes": {
+        "md5": "eef96b79ca21d58c909400e2344ace02",
+        "sha256": "4fde3b59ea0315237a266c81f80256cc4d9b65f281ada77f505a8ed1f01d2413",
+        "size_bytes": 466367318
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "fea4956579ca379a53a0e8701f81f92e",
+          "name": "aero-fsd-patched.cdi",
+          "sha256": "04238083ac95ebb7c9f58d643fbd2afd6e6c82399119415668ed8ceb30075401",
+          "size_bytes": 580226068
+        }
+      ],
+      "members": [
+        {
+          "md5": "fea4956579ca379a53a0e8701f81f92e",
+          "name": "aero-fsd-patched.cdi",
+          "sha256": "04238083ac95ebb7c9f58d643fbd2afd6e6c82399119415668ed8ceb30075401",
+          "size_bytes": 580226068
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Aero Dancing FSD",
+      "variant": "Private-server patch"
+    },
+    {
+      "archive": "aero-fsd-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "a729d68d7c93983f166d4755a41edf30",
+        "sha256": "e912e4ffc93fd297881e25e3e5397cb56af022f7b797a43dac188e3e4488a7e7",
+        "size_bytes": 391955355
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "edb41741064d44af7ffd21db5d937ab9202fa368df9e19e0155854d6cef182bc",
+          "md5": "5f01313ad476f99d7cc4012c4b564597",
+          "name": "Aero Dancing FSD (Server Patched)/Aero Dancing F - Todoroki Tsubasa no Hatsu Hikou v2.000 (2000)(CRI)(JP)[!].gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "e7f3b1a5fec75d9cfaa22a043e72c3acffef6565",
+            "sha1": "ba59d318fcd666375d63d7aac81b947a687d2ce3"
+          },
+          "sha256": "8b55e520a9329b2781e439042ec15be38f0a9138f7685e545c9ac31cee9ff5e3",
+          "size_bytes": 113,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 450,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "377b328c5d74b6740c1b13c008e7dffd",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "ebc42b1c0672c2e62597cf46721c18e0c2616d07f9c43cd12f4eb01144d94ce6",
+              "size_bytes": 126976,
+              "type": 4
+            },
+            {
+              "lba": 301553,
+              "md5": "e9887c596eae9611bf49dcbc88281f4b",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "6c0dffb84abd033499c143f01bf72e7bdab9b0413aef4ceb37a189502f073509",
+              "size_bytes": 507078656,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Aero Dancing FSD (Server Patched)/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "377b328c5d74b6740c1b13c008e7dffd",
+          "name": "Aero Dancing FSD (Server Patched)/track03.iso",
+          "sha256": "ebc42b1c0672c2e62597cf46721c18e0c2616d07f9c43cd12f4eb01144d94ce6",
+          "size_bytes": 126976
+        },
+        {
+          "format": "iso",
+          "md5": "e9887c596eae9611bf49dcbc88281f4b",
+          "name": "Aero Dancing FSD (Server Patched)/track04.iso",
+          "sha256": "6c0dffb84abd033499c143f01bf72e7bdab9b0413aef4ceb37a189502f073509",
+          "size_bytes": 507078656
+        }
+      ],
+      "members": [
+        {
+          "md5": "5f01313ad476f99d7cc4012c4b564597",
+          "name": "Aero Dancing FSD (Server Patched)/Aero Dancing F - Todoroki Tsubasa no Hatsu Hikou v2.000 (2000)(CRI)(JP)[!].gdi",
+          "sha256": "8b55e520a9329b2781e439042ec15be38f0a9138f7685e545c9ac31cee9ff5e3",
+          "size_bytes": 113
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Aero Dancing FSD (Server Patched)/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Aero Dancing FSD (Server Patched)/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "377b328c5d74b6740c1b13c008e7dffd",
+          "name": "Aero Dancing FSD (Server Patched)/track03.iso",
+          "sha256": "ebc42b1c0672c2e62597cf46721c18e0c2616d07f9c43cd12f4eb01144d94ce6",
+          "size_bytes": 126976
+        },
+        {
+          "md5": "e9887c596eae9611bf49dcbc88281f4b",
+          "name": "Aero Dancing FSD (Server Patched)/track04.iso",
+          "sha256": "6c0dffb84abd033499c143f01bf72e7bdab9b0413aef4ceb37a189502f073509",
+          "size_bytes": 507078656
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Aero Dancing FSD",
+      "variant": "Private-server patch"
+    },
+    {
+      "archive": "aero-isd-english-cdi.zip",
+      "archive_hashes": {
+        "md5": "897b805b24b36a8fae60712633a34914",
+        "sha256": "46b6e9279dc36af3c4c76b5de51513a85818c609d4e3e17c40c3456b9fbe129c",
+        "size_bytes": 665204296
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "9251b5f1063faaeabb5ccc6463064b81",
+          "name": "aero-isd-english.cdi",
+          "sha256": "a774dfe21e7a98e98d7555a237fb8b3977a1d4d4fc938c6d9de5564743658fce",
+          "size_bytes": 734976724
+        }
+      ],
+      "members": [
+        {
+          "md5": "9251b5f1063faaeabb5ccc6463064b81",
+          "name": "aero-isd-english.cdi",
+          "sha256": "a774dfe21e7a98e98d7555a237fb8b3977a1d4d4fc938c6d9de5564743658fce",
+          "size_bytes": 734976724
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Aero Dancing iSD",
+      "variant": "English menus and private-server patch"
+    },
+    {
+      "archive": "aero-isd-english-gdi.zip",
+      "archive_hashes": {
+        "md5": "09e8c0f11266d3496f4b1a64c8fd03b4",
+        "sha256": "f0ab4397a444ea1189e969b0dba64ac9d94ca4ff9b502c1364aeb3457fa398b4",
+        "size_bytes": 599161582
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "40e1777088a0039a1083ca60bbb92c9e2bf5f7afde465cc2d9862357965c1a66",
+          "md5": "cda776ed683d89ab2e6077fad6776cf1",
+          "name": "Aero Dancing iSD/aero-dancing-isd-english.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "5221d44f7bc1147d008bc5b759c1223816e8d355",
+            "sha1": "bbbc1a4f7ca4f88fcdd68f4e945354034745ac44"
+          },
+          "sha256": "5a03b9b6e95b2738ca0aa1581c9833b46ed36ee642539e94d6ca732dcb333ffd",
+          "size_bytes": 143,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 456,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "dcad4b15442dc175ba7252623ff82eb8",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "5ceeec27257fa17266966c8c8df8e2283231c3bd794eae2aa467fb146ce575eb",
+              "size_bytes": 116736,
+              "type": 4
+            },
+            {
+              "lba": 218010,
+              "md5": "c25ee26f2f08d38bb3e6ff766a0d5cbb",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "1f2ffeae239eb6b7a9c5b784202cbca3c528647751c9081275678836eeb281e1",
+              "size_bytes": 40275648,
+              "type": 0
+            },
+            {
+              "lba": 235284,
+              "md5": "003373ce8f9d1bd10c16d054ab152f4f",
+              "number": 5,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "79585919a216b002619796fbc64e58bec03ed7ba03fc570397cde303c1e77008",
+              "size_bytes": 642797568,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Aero Dancing iSD/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "dcad4b15442dc175ba7252623ff82eb8",
+          "name": "Aero Dancing iSD/track03.iso",
+          "sha256": "5ceeec27257fa17266966c8c8df8e2283231c3bd794eae2aa467fb146ce575eb",
+          "size_bytes": 116736
+        },
+        {
+          "format": "iso",
+          "md5": "003373ce8f9d1bd10c16d054ab152f4f",
+          "name": "Aero Dancing iSD/track05.iso",
+          "sha256": "79585919a216b002619796fbc64e58bec03ed7ba03fc570397cde303c1e77008",
+          "size_bytes": 642797568
+        }
+      ],
+      "members": [
+        {
+          "md5": "cda776ed683d89ab2e6077fad6776cf1",
+          "name": "Aero Dancing iSD/aero-dancing-isd-english.gdi",
+          "sha256": "5a03b9b6e95b2738ca0aa1581c9833b46ed36ee642539e94d6ca732dcb333ffd",
+          "size_bytes": 143
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Aero Dancing iSD/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Aero Dancing iSD/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "dcad4b15442dc175ba7252623ff82eb8",
+          "name": "Aero Dancing iSD/track03.iso",
+          "sha256": "5ceeec27257fa17266966c8c8df8e2283231c3bd794eae2aa467fb146ce575eb",
+          "size_bytes": 116736
+        },
+        {
+          "md5": "c25ee26f2f08d38bb3e6ff766a0d5cbb",
+          "name": "Aero Dancing iSD/track04.raw",
+          "sha256": "1f2ffeae239eb6b7a9c5b784202cbca3c528647751c9081275678836eeb281e1",
+          "size_bytes": 40275648
+        },
+        {
+          "md5": "003373ce8f9d1bd10c16d054ab152f4f",
+          "name": "Aero Dancing iSD/track05.iso",
+          "sha256": "79585919a216b002619796fbc64e58bec03ed7ba03fc570397cde303c1e77008",
+          "size_bytes": 642797568
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Aero Dancing iSD",
+      "variant": "English menus and private-server patch"
+    },
+    {
+      "archive": "aero-isd-patched-cdi.zip",
+      "archive_hashes": {
+        "md5": "c0f0d7be28cf2a1cc1c27783422a74e3",
+        "sha256": "b577ae2d46da4ece6834269cc26992928a2edcf53f2eee0ff685941d131f6b82",
+        "size_bytes": 665202264
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "70e7bfc667168aac472e3d34faf7c6ed",
+          "name": "aero-isd-patched.cdi",
+          "sha256": "ebc63da8f64de16eda28fd1b37e01087dff87481a63954c10f38b7f749e3787b",
+          "size_bytes": 734976724
+        }
+      ],
+      "members": [
+        {
+          "md5": "70e7bfc667168aac472e3d34faf7c6ed",
+          "name": "aero-isd-patched.cdi",
+          "sha256": "ebc63da8f64de16eda28fd1b37e01087dff87481a63954c10f38b7f749e3787b",
+          "size_bytes": 734976724
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Aero Dancing iSD",
+      "variant": "Japanese private-server patch"
+    },
+    {
+      "archive": "aero-isd-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "d4369d9f31a6a113661a7a26adcaf61b",
+        "sha256": "f7ed424fce8c9ebc4736653a95594455455864883ba7aa5ada85a59ecacce1cc",
+        "size_bytes": 599161441
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "0cffdc85be5788a7b7de00b9d2e6eead714775871ef3b7bb76aa86b4e526c060",
+          "md5": "cda776ed683d89ab2e6077fad6776cf1",
+          "name": "Aero Dancing iSD (Server Patched)/Aero Dancing i - Jikai Saku Made Matemasen v1.000 (2001)(CRI)(JP)[!].gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "c1c04f6b8f260920ec8bf214db5bf09022b256fb",
+            "sha1": "ee33df09ec161357473ca01cd3eab06854331bdb"
+          },
+          "sha256": "5a03b9b6e95b2738ca0aa1581c9833b46ed36ee642539e94d6ca732dcb333ffd",
+          "size_bytes": 143,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 456,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "dcad4b15442dc175ba7252623ff82eb8",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "5ceeec27257fa17266966c8c8df8e2283231c3bd794eae2aa467fb146ce575eb",
+              "size_bytes": 116736,
+              "type": 4
+            },
+            {
+              "lba": 218010,
+              "md5": "c25ee26f2f08d38bb3e6ff766a0d5cbb",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "1f2ffeae239eb6b7a9c5b784202cbca3c528647751c9081275678836eeb281e1",
+              "size_bytes": 40275648,
+              "type": 0
+            },
+            {
+              "lba": 235284,
+              "md5": "42af4d647323bade026e3525bea641fc",
+              "number": 5,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "30a72aa4a3a6ed21f91b01133bad0461b1981c95a23bc8acb03ba77d47311388",
+              "size_bytes": 642797568,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Aero Dancing iSD (Server Patched)/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "dcad4b15442dc175ba7252623ff82eb8",
+          "name": "Aero Dancing iSD (Server Patched)/track03.iso",
+          "sha256": "5ceeec27257fa17266966c8c8df8e2283231c3bd794eae2aa467fb146ce575eb",
+          "size_bytes": 116736
+        },
+        {
+          "format": "iso",
+          "md5": "42af4d647323bade026e3525bea641fc",
+          "name": "Aero Dancing iSD (Server Patched)/track05.iso",
+          "sha256": "30a72aa4a3a6ed21f91b01133bad0461b1981c95a23bc8acb03ba77d47311388",
+          "size_bytes": 642797568
+        }
+      ],
+      "members": [
+        {
+          "md5": "cda776ed683d89ab2e6077fad6776cf1",
+          "name": "Aero Dancing iSD (Server Patched)/Aero Dancing i - Jikai Saku Made Matemasen v1.000 (2001)(CRI)(JP)[!].gdi",
+          "sha256": "5a03b9b6e95b2738ca0aa1581c9833b46ed36ee642539e94d6ca732dcb333ffd",
+          "size_bytes": 143
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Aero Dancing iSD (Server Patched)/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Aero Dancing iSD (Server Patched)/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "dcad4b15442dc175ba7252623ff82eb8",
+          "name": "Aero Dancing iSD (Server Patched)/track03.iso",
+          "sha256": "5ceeec27257fa17266966c8c8df8e2283231c3bd794eae2aa467fb146ce575eb",
+          "size_bytes": 116736
+        },
+        {
+          "md5": "c25ee26f2f08d38bb3e6ff766a0d5cbb",
+          "name": "Aero Dancing iSD (Server Patched)/track04.raw",
+          "sha256": "1f2ffeae239eb6b7a9c5b784202cbca3c528647751c9081275678836eeb281e1",
+          "size_bytes": 40275648
+        },
+        {
+          "md5": "42af4d647323bade026e3525bea641fc",
+          "name": "Aero Dancing iSD (Server Patched)/track05.iso",
+          "sha256": "30a72aa4a3a6ed21f91b01133bad0461b1981c95a23bc8acb03ba77d47311388",
+          "size_bytes": 642797568
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Aero Dancing iSD",
+      "variant": "Japanese private-server patch"
+    },
+    {
+      "archive": "culdcept-ii-english-cdi.zip",
+      "archive_hashes": {
+        "md5": "ec00a5915bd3388714c59e15d7dd5dc1",
+        "sha256": "c4b51aabdd1045caf0a505ffc48b916e439d0e91c211178ce6054f892e2735a2",
+        "size_bytes": 701924293
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "964e00fe8996c03f8759fea132849590",
+          "name": "culdcept-ii-english.cdi",
+          "sha256": "a2393e3bc7cc658a2a595a341118b79480c7370eb23bfea5b0e7e2674a20732e",
+          "size_bytes": 749504317
+        }
+      ],
+      "members": [
+        {
+          "md5": "964e00fe8996c03f8759fea132849590",
+          "name": "culdcept-ii-english.cdi",
+          "sha256": "a2393e3bc7cc658a2a595a341118b79480c7370eb23bfea5b0e7e2674a20732e",
+          "size_bytes": 749504317
+        }
+      ],
+      "modification": "translation",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Culdcept II",
+      "variant": "English translation"
+    },
+    {
+      "archive": "daytona_jp_patched_gdi.zip",
+      "archive_hashes": {
+        "md5": "3599f06574607a58dd803f45faf11674",
+        "sha256": "a579f362a80506a29ee30e50bea0a975b2b549d6e36521a56a2657dc5ba6c374",
+        "size_bytes": 519672485
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "6d581cb5e129495f2b12ee215a6781231ca988f0eaa642818917f5a9143edf71",
+          "md5": "b3ecdf113fd42344dd84142679e4cb36",
+          "name": "Daytona USA 2001 v1.024 (2000)(Sega)(JP)(en)[!].gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "1227b27df7d79d5f704a63c4ffb4a4846c09a6ac",
+            "sha1": "be3cd8226ff419dc3cb251de16f8b0ff844dc419"
+          },
+          "sha256": "396548fe53f9b3641896398be563795ff190f9b0d7cc61c331901bc68f4e5392",
+          "size_bytes": 87,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "abc74fd23bce9996dc1fa55bbe309ceb",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "541d61eeceaee792c80bf8f73fe0141104c716e28269149a9c6da599631869b2",
+              "size_bytes": 705600,
+              "type": 4
+            },
+            {
+              "lba": 450,
+              "md5": "d09be539a7074a058159505b7f5fdcb3",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "cd7c82d88f21e4ebb32a94c65f15f625df871c933d6d78cbf85c671778a6ffca",
+              "size_bytes": 1735776,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "5a6717ab0cb318300281777087a5c039",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "49bc23afe883b2424780267cd7b0170df786c57b0b3182c9629f610929729825",
+              "size_bytes": 1185760800,
+              "type": 4
+            }
+          ]
+        }
+      ],
+      "members": [
+        {
+          "md5": "b3ecdf113fd42344dd84142679e4cb36",
+          "name": "Daytona USA 2001 v1.024 (2000)(Sega)(JP)(en)[!].gdi",
+          "sha256": "396548fe53f9b3641896398be563795ff190f9b0d7cc61c331901bc68f4e5392",
+          "size_bytes": 87
+        },
+        {
+          "md5": "abc74fd23bce9996dc1fa55bbe309ceb",
+          "name": "track01.bin",
+          "sha256": "541d61eeceaee792c80bf8f73fe0141104c716e28269149a9c6da599631869b2",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "d09be539a7074a058159505b7f5fdcb3",
+          "name": "track02.raw",
+          "sha256": "cd7c82d88f21e4ebb32a94c65f15f625df871c933d6d78cbf85c671778a6ffca",
+          "size_bytes": 1735776
+        },
+        {
+          "md5": "5a6717ab0cb318300281777087a5c039",
+          "name": "track03.bin",
+          "sha256": "49bc23afe883b2424780267cd7b0170df786c57b0b3182c9629f610929729825",
+          "size_bytes": 1185760800
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Daytona USA 2001",
+      "variant": "Japanese private-server patch"
+    },
+    {
+      "archive": "ddp-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "7a133d83c5b08562b064b3bbe317a864",
+        "sha256": "ba0517d54b2614a4cd36d448341f05595025779fff4c87ab8f933e57c968f806",
+        "size_bytes": 821896283
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "d696e7106591901b971ed657e5410a5a540f9323ca68d8e5f54f85ef6f58d169",
+          "md5": "406f35911ca4e87ad923639d566017f1",
+          "name": "Dee Dee Planet/disc.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "4e5c3589596f902daf64e9b81dabb7de2ad75df4",
+            "sha1": "b9afe398b0a409b95ff566fa6cc90cc95e043ba3"
+          },
+          "sha256": "e28a934054afc32904892f401c175d0eb384b45d56e3e285ed2dde5723382cdd",
+          "size_bytes": 446,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 600,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "791e63564c7367380068bc0b61727ee5",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "2c6b26b588d54139765228b57e66285245500fb0f2bd2d2fb303763433996a9b",
+              "size_bytes": 63488,
+              "type": 4
+            },
+            {
+              "lba": 49691,
+              "md5": "18be649f2160570e84a71766e0a2e4cf",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "51026907a44f233311ef2e52f719e8df63c569254f006df57f280e5a92c36919",
+              "size_bytes": 34223952,
+              "type": 0
+            },
+            {
+              "lba": 64242,
+              "md5": "3565fb65d1a4a13a2920ed2ffa224ae8",
+              "number": 5,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "3b1ed9963dd8a4d5ecea32399fa465cbde6bb2214c3917a07f871ba88cd01085",
+              "size_bytes": 36834672,
+              "type": 0
+            },
+            {
+              "lba": 79903,
+              "md5": "2fb5b1537a69b0474f88cefafb5cf01d",
+              "number": 6,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "636a6b89049519c729ca0520cc8c0ad153ff02c746ec44d432bf96398bb58d6d",
+              "size_bytes": 17654112,
+              "type": 0
+            },
+            {
+              "lba": 87409,
+              "md5": "266226d2a64d1300fc624195e9116c63",
+              "number": 7,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "46b9fed7bbded7d68074ca0c7fce5943c3d4d3fb425f7782dc448c2073c3f4d3",
+              "size_bytes": 31841376,
+              "type": 0
+            },
+            {
+              "lba": 100947,
+              "md5": "49e07ccbb4793db7004950a9a59a0dc0",
+              "number": 8,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "25a362aa7929768b60834eca33d169a2555576b6700642b8475484157a8eff64",
+              "size_bytes": 11021472,
+              "type": 0
+            },
+            {
+              "lba": 105633,
+              "md5": "662a55cf9de3b13cdc8530fb8aa11cf8",
+              "number": 9,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "a30a92a6528b4de370a666e29c8cc4eb7d67a48a1e2b05af898099c212ab95ff",
+              "size_bytes": 6061104,
+              "type": 0
+            },
+            {
+              "lba": 108210,
+              "md5": "fb9429de436499d2c8b58665b993540f",
+              "number": 10,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "054a54d3ee459f21e6abfe9a16062dacf809cf52c4c4ff26a594c7f7e12d37b0",
+              "size_bytes": 2293200,
+              "type": 0
+            },
+            {
+              "lba": 109185,
+              "md5": "ec22923f0e801685d510f936f3ffd170",
+              "number": 11,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "e32b1de408d3efbc1a3153aef0073de1fdb48508e23d48ef0825d0b42c631bfe",
+              "size_bytes": 11995200,
+              "type": 0
+            },
+            {
+              "lba": 114285,
+              "md5": "f8a3e909537e55d98c317e66139569e7",
+              "number": 12,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "726aa29c06f27e6137cca8ab0a0bb984574751183234158509ca8dfb621ef8ca",
+              "size_bytes": 2740080,
+              "type": 0
+            },
+            {
+              "lba": 115450,
+              "md5": "81c5790b8b52641823d2bc4d5d6d1689",
+              "number": 13,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "0295f381b9ed23178691894c91f0b003fa567b594c1be93acbeeba1171b83391",
+              "size_bytes": 17640000,
+              "type": 0
+            },
+            {
+              "lba": 122950,
+              "md5": "5003af1a65c690c9e5e2056f6eedcbe4",
+              "number": 14,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "55023c985a7774dae1981f721d0219a1085683e11b26bb80092391a8ec911773",
+              "size_bytes": 1411200,
+              "type": 0
+            },
+            {
+              "lba": 123700,
+              "md5": "cb4a1fe9c5fc7ac0c78496956aa70aaa",
+              "number": 15,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "6c0d63835927d7e071611562ee19ae168d8704714bb30be6321e104c17047369",
+              "size_bytes": 871321600,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Dee Dee Planet/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "791e63564c7367380068bc0b61727ee5",
+          "name": "Dee Dee Planet/track03.iso",
+          "sha256": "2c6b26b588d54139765228b57e66285245500fb0f2bd2d2fb303763433996a9b",
+          "size_bytes": 63488
+        },
+        {
+          "format": "iso",
+          "md5": "cb4a1fe9c5fc7ac0c78496956aa70aaa",
+          "name": "Dee Dee Planet/track15.iso",
+          "sha256": "6c0d63835927d7e071611562ee19ae168d8704714bb30be6321e104c17047369",
+          "size_bytes": 871321600
+        }
+      ],
+      "members": [
+        {
+          "md5": "406f35911ca4e87ad923639d566017f1",
+          "name": "Dee Dee Planet/disc.gdi",
+          "sha256": "e28a934054afc32904892f401c175d0eb384b45d56e3e285ed2dde5723382cdd",
+          "size_bytes": 446
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Dee Dee Planet/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Dee Dee Planet/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "791e63564c7367380068bc0b61727ee5",
+          "name": "Dee Dee Planet/track03.iso",
+          "sha256": "2c6b26b588d54139765228b57e66285245500fb0f2bd2d2fb303763433996a9b",
+          "size_bytes": 63488
+        },
+        {
+          "md5": "18be649f2160570e84a71766e0a2e4cf",
+          "name": "Dee Dee Planet/track04.raw",
+          "sha256": "51026907a44f233311ef2e52f719e8df63c569254f006df57f280e5a92c36919",
+          "size_bytes": 34223952
+        },
+        {
+          "md5": "3565fb65d1a4a13a2920ed2ffa224ae8",
+          "name": "Dee Dee Planet/track05.raw",
+          "sha256": "3b1ed9963dd8a4d5ecea32399fa465cbde6bb2214c3917a07f871ba88cd01085",
+          "size_bytes": 36834672
+        },
+        {
+          "md5": "2fb5b1537a69b0474f88cefafb5cf01d",
+          "name": "Dee Dee Planet/track06.raw",
+          "sha256": "636a6b89049519c729ca0520cc8c0ad153ff02c746ec44d432bf96398bb58d6d",
+          "size_bytes": 17654112
+        },
+        {
+          "md5": "266226d2a64d1300fc624195e9116c63",
+          "name": "Dee Dee Planet/track07.raw",
+          "sha256": "46b9fed7bbded7d68074ca0c7fce5943c3d4d3fb425f7782dc448c2073c3f4d3",
+          "size_bytes": 31841376
+        },
+        {
+          "md5": "49e07ccbb4793db7004950a9a59a0dc0",
+          "name": "Dee Dee Planet/track08.raw",
+          "sha256": "25a362aa7929768b60834eca33d169a2555576b6700642b8475484157a8eff64",
+          "size_bytes": 11021472
+        },
+        {
+          "md5": "662a55cf9de3b13cdc8530fb8aa11cf8",
+          "name": "Dee Dee Planet/track09.raw",
+          "sha256": "a30a92a6528b4de370a666e29c8cc4eb7d67a48a1e2b05af898099c212ab95ff",
+          "size_bytes": 6061104
+        },
+        {
+          "md5": "fb9429de436499d2c8b58665b993540f",
+          "name": "Dee Dee Planet/track10.raw",
+          "sha256": "054a54d3ee459f21e6abfe9a16062dacf809cf52c4c4ff26a594c7f7e12d37b0",
+          "size_bytes": 2293200
+        },
+        {
+          "md5": "ec22923f0e801685d510f936f3ffd170",
+          "name": "Dee Dee Planet/track11.raw",
+          "sha256": "e32b1de408d3efbc1a3153aef0073de1fdb48508e23d48ef0825d0b42c631bfe",
+          "size_bytes": 11995200
+        },
+        {
+          "md5": "f8a3e909537e55d98c317e66139569e7",
+          "name": "Dee Dee Planet/track12.raw",
+          "sha256": "726aa29c06f27e6137cca8ab0a0bb984574751183234158509ca8dfb621ef8ca",
+          "size_bytes": 2740080
+        },
+        {
+          "md5": "81c5790b8b52641823d2bc4d5d6d1689",
+          "name": "Dee Dee Planet/track13.raw",
+          "sha256": "0295f381b9ed23178691894c91f0b003fa567b594c1be93acbeeba1171b83391",
+          "size_bytes": 17640000
+        },
+        {
+          "md5": "5003af1a65c690c9e5e2056f6eedcbe4",
+          "name": "Dee Dee Planet/track14.raw",
+          "sha256": "55023c985a7774dae1981f721d0219a1085683e11b26bb80092391a8ec911773",
+          "size_bytes": 1411200
+        },
+        {
+          "md5": "cb4a1fe9c5fc7ac0c78496956aa70aaa",
+          "name": "Dee Dee Planet/track15.iso",
+          "sha256": "6c0d63835927d7e071611562ee19ae168d8704714bb30be6321e104c17047369",
+          "size_bytes": 871321600
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Dee Dee Planet",
+      "variant": "Custom private-server image"
+    },
+    {
+      "archive": "dream-explorer.zip",
+      "archive_hashes": {
+        "md5": "a067f2c011166ef6816fa31f39853acb",
+        "sha256": "c6c71c3789978e3a7dc85b3b351a31e34633d83d25b2f124870728487487e888",
+        "size_bytes": 76868577
+      },
+      "expected_format": null,
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "c41e8421723fa87ffff56aa0af194e2b",
+          "name": "Dream_Explorer_085_by_Speud.cdi",
+          "sha256": "4d59aeeabac0d35cc620a0d0c1e97a6b00780316f8138da974fd919ce9ae5058",
+          "size_bytes": 527887875
+        }
+      ],
+      "members": [
+        {
+          "md5": "c41e8421723fa87ffff56aa0af194e2b",
+          "name": "Dream_Explorer_085_by_Speud.cdi",
+          "sha256": "4d59aeeabac0d35cc620a0d0c1e97a6b00780316f8138da974fd919ce9ae5058",
+          "size_bytes": 527887875
+        }
+      ],
+      "modification": "utility",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Dream Explorer / VMU Tool",
+      "variant": "Utility"
+    },
+    {
+      "archive": "golf-shiyouyo-2-english-cdi.zip",
+      "archive_hashes": {
+        "md5": "df113ce0de0e72fdf11446510f295384",
+        "sha256": "d0b4afb80ea301ade9eb5b59a7163de01a634c296a10b73fed2f544c9bffefec",
+        "size_bytes": 433866494
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "f82f8b4bf9cbbab221bb4bbe4e1c44c9",
+          "name": "golf-shiyouyo-2-english.cdi",
+          "sha256": "cdb653f6a549a14bfad327cc0c6c81be6faf5da352f8280ae5236ea41e8f89e4",
+          "size_bytes": 748144753
+        }
+      ],
+      "members": [
+        {
+          "md5": "f82f8b4bf9cbbab221bb4bbe4e1c44c9",
+          "name": "golf-shiyouyo-2-english.cdi",
+          "sha256": "cdb653f6a549a14bfad327cc0c6c81be6faf5da352f8280ae5236ea41e8f89e4",
+          "size_bytes": 748144753
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Golf Shiyouyo 2",
+      "variant": "English menus and private-server patch"
+    },
+    {
+      "archive": "golf-shiyouyo-2-english-gdi.zip",
+      "archive_hashes": {
+        "md5": "f95aa4c522ecc14b27e44ed966e6670b",
+        "sha256": "4c36e845e6b9215154c3621c0d295793dd39da86c63b6d109356c5d58e021334",
+        "size_bytes": 472487366
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "abbfe8b676ae56852b35d53fff7b6de98bee9874350fe18c64d95277389efda8",
+          "md5": "36a9c3d3e24f8ec43b2f25bf84dbd4ed",
+          "name": "Golf Shiyouyo 2/golf-shiyouyo-2-english.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "d146cf212eab0dd2c2d701dd9d203f51b892f67d",
+            "sha1": "097b3080d462b3632755c62dda14ea262b2372f9"
+          },
+          "sha256": "63a6d48f1bc62bdbb3b202d25b3355832065a412d359a9032e59b3159075e6de",
+          "size_bytes": 115,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 10247,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "b3ca20606a6eab5b651948df9234dd69",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "deafade8f25a66e217974bdb994db1b0a8ea57c138bf117ac618d04df74ed91e",
+              "size_bytes": 268288,
+              "type": 4
+            },
+            {
+              "lba": 152101,
+              "md5": "c5c33ea662a4e0409fec87baeb0b5c60",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "8d1e30bbbd8d57d424fbe35ec9199a7b4ab754b3dd86ac4d8b3cb478f5860639",
+              "size_bytes": 813156352,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Golf Shiyouyo 2/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "b3ca20606a6eab5b651948df9234dd69",
+          "name": "Golf Shiyouyo 2/track03.iso",
+          "sha256": "deafade8f25a66e217974bdb994db1b0a8ea57c138bf117ac618d04df74ed91e",
+          "size_bytes": 268288
+        },
+        {
+          "format": "iso",
+          "md5": "c5c33ea662a4e0409fec87baeb0b5c60",
+          "name": "Golf Shiyouyo 2/track04.iso",
+          "sha256": "8d1e30bbbd8d57d424fbe35ec9199a7b4ab754b3dd86ac4d8b3cb478f5860639",
+          "size_bytes": 813156352
+        }
+      ],
+      "members": [
+        {
+          "md5": "74d2810377abaf35d82214eeb96bf2ab",
+          "name": "Golf Shiyouyo 2/IP.BIN",
+          "sha256": "8d0cfc968c38114d4829f630d5c5453b0e98c07ac2649ed0c7be11c82af0c73c",
+          "size_bytes": 32768
+        },
+        {
+          "md5": "36a9c3d3e24f8ec43b2f25bf84dbd4ed",
+          "name": "Golf Shiyouyo 2/golf-shiyouyo-2-english.gdi",
+          "sha256": "63a6d48f1bc62bdbb3b202d25b3355832065a412d359a9032e59b3159075e6de",
+          "size_bytes": 115
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Golf Shiyouyo 2/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Golf Shiyouyo 2/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "b3ca20606a6eab5b651948df9234dd69",
+          "name": "Golf Shiyouyo 2/track03.iso",
+          "sha256": "deafade8f25a66e217974bdb994db1b0a8ea57c138bf117ac618d04df74ed91e",
+          "size_bytes": 268288
+        },
+        {
+          "md5": "c5c33ea662a4e0409fec87baeb0b5c60",
+          "name": "Golf Shiyouyo 2/track04.iso",
+          "sha256": "8d1e30bbbd8d57d424fbe35ec9199a7b4ab754b3dd86ac4d8b3cb478f5860639",
+          "size_bytes": 813156352
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Golf Shiyouyo 2",
+      "variant": "English menus and private-server patch"
+    },
+    {
+      "archive": "golf-shiyouyo-2-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "e046ec9e161a3f1723251c97acb4e530",
+        "sha256": "3c5a63a3e62503402fd302d856c4163ce715e391d5d4aa14bcd1e15aacd6131e",
+        "size_bytes": 472486895
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "5916b3ab4f36635f1d649d6022a01c2a51948ce03e4c65bdb583304b7d5d67cd",
+          "md5": "36a9c3d3e24f8ec43b2f25bf84dbd4ed",
+          "name": "Golf Shiyouyo 2/Golf Shiyouyo 2.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "b43bc7694176522a1a4487aa22a6584698b399a5",
+            "sha1": "a225cd772dbe3ad1148de7c34ef372d60300cc94"
+          },
+          "sha256": "63a6d48f1bc62bdbb3b202d25b3355832065a412d359a9032e59b3159075e6de",
+          "size_bytes": 115,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 10247,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "b3ca20606a6eab5b651948df9234dd69",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "deafade8f25a66e217974bdb994db1b0a8ea57c138bf117ac618d04df74ed91e",
+              "size_bytes": 268288,
+              "type": 4
+            },
+            {
+              "lba": 152101,
+              "md5": "264bdc4f055366f8aa1e08174e67c647",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "4cda16ace83508c0084f66daef303dcf447b8ceb25e9976e903fa7858823a26b",
+              "size_bytes": 813156352,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Golf Shiyouyo 2/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "b3ca20606a6eab5b651948df9234dd69",
+          "name": "Golf Shiyouyo 2/track03.iso",
+          "sha256": "deafade8f25a66e217974bdb994db1b0a8ea57c138bf117ac618d04df74ed91e",
+          "size_bytes": 268288
+        },
+        {
+          "format": "iso",
+          "md5": "264bdc4f055366f8aa1e08174e67c647",
+          "name": "Golf Shiyouyo 2/track04.iso",
+          "sha256": "4cda16ace83508c0084f66daef303dcf447b8ceb25e9976e903fa7858823a26b",
+          "size_bytes": 813156352
+        }
+      ],
+      "members": [
+        {
+          "md5": "36a9c3d3e24f8ec43b2f25bf84dbd4ed",
+          "name": "Golf Shiyouyo 2/Golf Shiyouyo 2.gdi",
+          "sha256": "63a6d48f1bc62bdbb3b202d25b3355832065a412d359a9032e59b3159075e6de",
+          "size_bytes": 115
+        },
+        {
+          "md5": "74d2810377abaf35d82214eeb96bf2ab",
+          "name": "Golf Shiyouyo 2/IP.BIN",
+          "sha256": "8d0cfc968c38114d4829f630d5c5453b0e98c07ac2649ed0c7be11c82af0c73c",
+          "size_bytes": 32768
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Golf Shiyouyo 2/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Golf Shiyouyo 2/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "b3ca20606a6eab5b651948df9234dd69",
+          "name": "Golf Shiyouyo 2/track03.iso",
+          "sha256": "deafade8f25a66e217974bdb994db1b0a8ea57c138bf117ac618d04df74ed91e",
+          "size_bytes": 268288
+        },
+        {
+          "md5": "264bdc4f055366f8aa1e08174e67c647",
+          "name": "Golf Shiyouyo 2/track04.iso",
+          "sha256": "4cda16ace83508c0084f66daef303dcf447b8ceb25e9976e903fa7858823a26b",
+          "size_bytes": 813156352
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Golf Shiyouyo 2",
+      "variant": "Japanese private-server patch"
+    },
+    {
+      "archive": "hundred-swords-patched-cdi.zip",
+      "archive_hashes": {
+        "md5": "1be06f432c6f6021a104b69456f9b6c6",
+        "sha256": "9afe8eec4b20ad1416b7d56b329bba530741d9bf6ffc9ada9e7a6a7377d1aaef",
+        "size_bytes": 226829833
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "0067af148a79c612102877128e9887da",
+          "name": "hundred-swords-patched.cdi",
+          "sha256": "cd5e5a6971c3b4b13963a66ce7bd007c312912aaa3f0973197b1dfd864331f27",
+          "size_bytes": 765568336
+        }
+      ],
+      "members": [
+        {
+          "md5": "0067af148a79c612102877128e9887da",
+          "name": "hundred-swords-patched.cdi",
+          "sha256": "cd5e5a6971c3b4b13963a66ce7bd007c312912aaa3f0973197b1dfd864331f27",
+          "size_bytes": 765568336
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Hundred Swords",
+      "variant": "Private-server patch"
+    },
+    {
+      "archive": "hundred-swords-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "749ffdfdcb76e25edd49e3b93d8ced93",
+        "sha256": "742f9c1166d26b0628ffad81c51a55f9d1d09d542c741af2b145353b37a9e024",
+        "size_bytes": 383251958
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "468744d3c547641ddd8894c26041ab6b18351cdab6d8f2a32975ef5d7eaa2468",
+          "md5": "be250ca42d966d26622d9e0cc620e292",
+          "name": "Hundred Swords (Patched)/hundred-swords-patched.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "a8a3c04026202ce8b1182a527a409e0c9ec07355",
+            "sha1": "0e4e6868b402bca1fe0d548c67241c2574253f12"
+          },
+          "sha256": "8e5dfc2b2757df13f559e96beaa62a37c0e243514204068d6cd089b810cf11e6",
+          "size_bytes": 143,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "822ec6abd8ff506f1fb813936ba87e09",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "073f98acf6d9a7f2088ef9caad2022ce2c2c5bb078daf835533ac02bb7d3983e",
+              "size_bytes": 705600,
+              "type": 4
+            },
+            {
+              "lba": 450,
+              "md5": "5a9f4156c37f503b735c4899017ea8c6",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "a0aa3a5d1f825a37bbff97f16af0a42313de67e29adde26276ab177daad079e1",
+              "size_bytes": 1735776,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "d273e16b1f5f28a9fd6002916afd2ba2",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "c64cf25387d6c6cd6a0b73411f8ebba53f5b05b20134f21b716a76331e257378",
+              "size_bytes": 413808528,
+              "type": 4
+            },
+            {
+              "lba": 221089,
+              "md5": "343c53e6faabeb34e04c97528850e87a",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "acef47ac8fd4c6c701512b5dbb3a10b451fbf8114f9af58871788de409ef6b72",
+              "size_bytes": 62890128,
+              "type": 0
+            },
+            {
+              "lba": 247978,
+              "md5": "dd957ed0816f416be4a8ae2ad9eb5c1c",
+              "number": 5,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "870f8dd404d77543fd00285b8c97a4ee0f9ff80f616d78cbfcfcb806c53908ae",
+              "size_bytes": 708356544,
+              "type": 4
+            }
+          ]
+        }
+      ],
+      "members": [
+        {
+          "md5": "be250ca42d966d26622d9e0cc620e292",
+          "name": "Hundred Swords (Patched)/hundred-swords-patched.gdi",
+          "sha256": "8e5dfc2b2757df13f559e96beaa62a37c0e243514204068d6cd089b810cf11e6",
+          "size_bytes": 143
+        },
+        {
+          "md5": "822ec6abd8ff506f1fb813936ba87e09",
+          "name": "Hundred Swords (Patched)/track01.bin",
+          "sha256": "073f98acf6d9a7f2088ef9caad2022ce2c2c5bb078daf835533ac02bb7d3983e",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "5a9f4156c37f503b735c4899017ea8c6",
+          "name": "Hundred Swords (Patched)/track02.raw",
+          "sha256": "a0aa3a5d1f825a37bbff97f16af0a42313de67e29adde26276ab177daad079e1",
+          "size_bytes": 1735776
+        },
+        {
+          "md5": "d273e16b1f5f28a9fd6002916afd2ba2",
+          "name": "Hundred Swords (Patched)/track03.bin",
+          "sha256": "c64cf25387d6c6cd6a0b73411f8ebba53f5b05b20134f21b716a76331e257378",
+          "size_bytes": 413808528
+        },
+        {
+          "md5": "343c53e6faabeb34e04c97528850e87a",
+          "name": "Hundred Swords (Patched)/track04.raw",
+          "sha256": "acef47ac8fd4c6c701512b5dbb3a10b451fbf8114f9af58871788de409ef6b72",
+          "size_bytes": 62890128
+        },
+        {
+          "md5": "dd957ed0816f416be4a8ae2ad9eb5c1c",
+          "name": "Hundred Swords (Patched)/track05.bin",
+          "sha256": "870f8dd404d77543fd00285b8c97a4ee0f9ff80f616d78cbfcfcb806c53908ae",
+          "size_bytes": 708356544
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Hundred Swords",
+      "variant": "Private-server patch"
+    },
+    {
+      "archive": "igp-patched-cdi.zip",
+      "archive_hashes": {
+        "md5": "e99cf8a00609ead4e9a64d8040be5280",
+        "sha256": "0df1bd11e6cccb7ee3263616d2adc9944560eb92ef751227aec2b710445551b4",
+        "size_bytes": 22170553
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "72b20590e48de5f0fbecc8cdddabf3a4",
+          "name": "IGP.CDI",
+          "sha256": "22a0ca0cec69acf016ac28877ee5b1d417e35ce94e1c3c4fd00a25002b7cface",
+          "size_bytes": 814678659
+        }
+      ],
+      "members": [
+        {
+          "md5": "72b20590e48de5f0fbecc8cdddabf3a4",
+          "name": "IGP.CDI",
+          "sha256": "22a0ca0cec69acf016ac28877ee5b1d417e35ce94e1c3c4fd00a25002b7cface",
+          "size_bytes": 814678659
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Internet Game Pack",
+      "variant": "Custom private-server image"
+    },
+    {
+      "archive": "igp-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "506beae4d758ddd976fa0f15bf10cd71",
+        "sha256": "5a3c66e473bed0c3cf3688b27409f36151957419be2051179a6c28882a1db5ac",
+        "size_bytes": 16108043
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "a89c81430c6f145a8deb6e6f6677a8413bc5da9aba898911b5590b3e25d96167",
+          "md5": "eedb4d190be196b3c050b1ca1e561f90",
+          "name": "disc.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "e1991de5f449e066be0e29c757e004c41455cac8",
+            "sha1": "bdcdc21bb8be04901b6be0f27071889bbebaed55"
+          },
+          "sha256": "c52be9e96602d3566ae62f39a62b1782cacc343949c60f5e006a4ec54adcc457",
+          "size_bytes": 143,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 756,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "45d6e4ff76fd7b83b30d0764aaa5fe29",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "dec7c5e32d813447b94b295996f59fae484ada6a873a3341e8c75939a96b32a8",
+              "size_bytes": 53248,
+              "type": 4
+            },
+            {
+              "lba": 535485,
+              "md5": "3a892db029c4b1ba6ed24ccdaf5cff62",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "460827b15871307b6863e7a2f58ecd3a0be78247ef1666508047c4cbb534a8b9",
+              "size_bytes": 1060752,
+              "type": 0
+            },
+            {
+              "lba": 536086,
+              "md5": "0f85e7a6e5df642e49379c7060ef5004",
+              "number": 5,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "6937e8bfb380e6164845e029979d77c2153fee85aa3cd2a1dec739be00020dff",
+              "size_bytes": 26755072,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "45d6e4ff76fd7b83b30d0764aaa5fe29",
+          "name": "track03.iso",
+          "sha256": "dec7c5e32d813447b94b295996f59fae484ada6a873a3341e8c75939a96b32a8",
+          "size_bytes": 53248
+        },
+        {
+          "format": "iso",
+          "md5": "0f85e7a6e5df642e49379c7060ef5004",
+          "name": "track05.iso",
+          "sha256": "6937e8bfb380e6164845e029979d77c2153fee85aa3cd2a1dec739be00020dff",
+          "size_bytes": 26755072
+        }
+      ],
+      "members": [
+        {
+          "md5": "eedb4d190be196b3c050b1ca1e561f90",
+          "name": "disc.gdi",
+          "sha256": "c52be9e96602d3566ae62f39a62b1782cacc343949c60f5e006a4ec54adcc457",
+          "size_bytes": 143
+        },
+        {
+          "md5": "bc4db69add65b1fa1e85dbb5300ca35a",
+          "name": "ip.bin",
+          "sha256": "427df64d1fb43228c3cf962eab5b3c167b5de6dae176455facc60335f8fb5956",
+          "size_bytes": 32768
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "45d6e4ff76fd7b83b30d0764aaa5fe29",
+          "name": "track03.iso",
+          "sha256": "dec7c5e32d813447b94b295996f59fae484ada6a873a3341e8c75939a96b32a8",
+          "size_bytes": 53248
+        },
+        {
+          "md5": "3a892db029c4b1ba6ed24ccdaf5cff62",
+          "name": "track04.raw",
+          "sha256": "460827b15871307b6863e7a2f58ecd3a0be78247ef1666508047c4cbb534a8b9",
+          "size_bytes": 1060752
+        },
+        {
+          "md5": "0f85e7a6e5df642e49379c7060ef5004",
+          "name": "track05.iso",
+          "sha256": "6937e8bfb380e6164845e029979d77c2153fee85aa3cd2a1dec739be00020dff",
+          "size_bytes": 26755072
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Internet Game Pack",
+      "variant": "Custom private-server image"
+    },
+    {
+      "archive": "pba-2001-dcnow-patched-cdi.zip",
+      "archive_hashes": {
+        "md5": "b21c128c9cba6b3623b3f8a38671d99f",
+        "sha256": "72afb218cd98d7772f8b3d02ac091bd907d75becadd44d340567eb6c28a55568",
+        "size_bytes": 112466619
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "d4b520f4c1c0c614dcca49fc37e0c8c2",
+          "name": "PBA 2001 (DC Now Patched).cdi",
+          "sha256": "0c79bef8b2044a82fcb56bf23fa80d9d99b298435aa7ff82b1b2633d970c0cac",
+          "size_bytes": 814603831
+        }
+      ],
+      "members": [
+        {
+          "md5": "d4b520f4c1c0c614dcca49fc37e0c8c2",
+          "name": "PBA 2001 (DC Now Patched).cdi",
+          "sha256": "0c79bef8b2044a82fcb56bf23fa80d9d99b298435aa7ff82b1b2633d970c0cac",
+          "size_bytes": 814603831
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "PBA Tour Bowling 2001",
+      "variant": "DC Now support and region protection removed"
+    },
+    {
+      "archive": "pba-2001-dcnow-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "973e752b9fdc1b8eb4bfdc78ea40ab35",
+        "sha256": "ef9e870c82ea02da7de0a62786617ebf1a15a784672498ca803599a7d5323800",
+        "size_bytes": 87203685
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "bbd1c04eeedb64a7147977fc04fd627a764a2fcbbb09555aaaacb7a93faf55cf",
+          "md5": "11a8412d0de4b64d9e34cb595861b279",
+          "name": "PBA 2001 (DC Now Patched) GDI/disc.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "1ca2a9e5d82026290540b6414b279d6a124b60c9",
+            "sha1": "2201006d9229cde8d7b8485d9215b7edb20b2be3"
+          },
+          "sha256": "0328443ad989ed4e418ad5fb8640faebf576442d27264311ff079ab78bccb45b",
+          "size_bytes": 83,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "940bc9ccc47fd530fbc264b963795ad0",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "b7200908ab5cba0919a1d06283d43fe157d22818f3bc2c63a9caba6c4ea7834d",
+              "size_bytes": 614400,
+              "type": 4
+            },
+            {
+              "lba": 450,
+              "md5": "03c796f60db2e9ef0b65a42a47a9d321",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "a120112d5f9e7074b7a307456e3860a482e3397c8859d2662bc3e8b9118ff6c3",
+              "size_bytes": 1237152,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "2ffe98bcbbf0759360bca5a222d1e95c",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "de12dbae3b4eb1e9207b1581d22d2c8a360e5ad20999049e0ebad963a902e680",
+              "size_bytes": 203421696,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "940bc9ccc47fd530fbc264b963795ad0",
+          "name": "PBA 2001 (DC Now Patched) GDI/track01.iso",
+          "sha256": "b7200908ab5cba0919a1d06283d43fe157d22818f3bc2c63a9caba6c4ea7834d",
+          "size_bytes": 614400
+        },
+        {
+          "format": "iso",
+          "md5": "2ffe98bcbbf0759360bca5a222d1e95c",
+          "name": "PBA 2001 (DC Now Patched) GDI/track03.iso",
+          "sha256": "de12dbae3b4eb1e9207b1581d22d2c8a360e5ad20999049e0ebad963a902e680",
+          "size_bytes": 203421696
+        }
+      ],
+      "members": [
+        {
+          "md5": "11a8412d0de4b64d9e34cb595861b279",
+          "name": "PBA 2001 (DC Now Patched) GDI/disc.gdi",
+          "sha256": "0328443ad989ed4e418ad5fb8640faebf576442d27264311ff079ab78bccb45b",
+          "size_bytes": 83
+        },
+        {
+          "md5": "940bc9ccc47fd530fbc264b963795ad0",
+          "name": "PBA 2001 (DC Now Patched) GDI/track01.iso",
+          "sha256": "b7200908ab5cba0919a1d06283d43fe157d22818f3bc2c63a9caba6c4ea7834d",
+          "size_bytes": 614400
+        },
+        {
+          "md5": "03c796f60db2e9ef0b65a42a47a9d321",
+          "name": "PBA 2001 (DC Now Patched) GDI/track02.raw",
+          "sha256": "a120112d5f9e7074b7a307456e3860a482e3397c8859d2662bc3e8b9118ff6c3",
+          "size_bytes": 1237152
+        },
+        {
+          "md5": "2ffe98bcbbf0759360bca5a222d1e95c",
+          "name": "PBA 2001 (DC Now Patched) GDI/track03.iso",
+          "sha256": "de12dbae3b4eb1e9207b1581d22d2c8a360e5ad20999049e0ebad963a902e680",
+          "size_bytes": 203421696
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "PBA Tour Bowling 2001",
+      "variant": "DC Now support and region protection removed"
+    },
+    {
+      "archive": "pso_patcher_2.0_cdi.zip",
+      "archive_hashes": {
+        "md5": "06f89e1140a046faad43355745a49a2b",
+        "sha256": "252f5b50eaa64e1181062d43b1b648f7ce57cff8dcf37fa9b8c6a81f0d843608",
+        "size_bytes": 108430
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "227ee7781ea905627cf3697eaf65828b",
+          "name": "pso_patcher-2.0-cdi/loader.cdi",
+          "sha256": "04232bc47b2ee0185ef63b51143785c51147574f37c40bcbc0fccaee18671768",
+          "size_bytes": 8736577
+        }
+      ],
+      "members": [
+        {
+          "md5": "282815063264ff1f49159585cb25d650",
+          "name": "pso_patcher-2.0-cdi/AUTHORS.KOS",
+          "sha256": "33bf77a6c6c1d8de30bfaf9d922fd3cd8e07e9e07cbb84ea0233410ee9603e57",
+          "size_bytes": 5044
+        },
+        {
+          "md5": "d32239bcb673463ab874e80d47fae504",
+          "name": "pso_patcher-2.0-cdi/COPYING",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "size_bytes": 35147
+        },
+        {
+          "md5": "6d93bcc742da50e44e03826874bce2d6",
+          "name": "pso_patcher-2.0-cdi/ChangeLog",
+          "sha256": "eb592286bd340a1eb0f51a75b92c7cb75f251811844de871bafeedb59c4bf622",
+          "size_bytes": 2554
+        },
+        {
+          "md5": "71de3afcda9035998d5f81b95a81e8c9",
+          "name": "pso_patcher-2.0-cdi/README",
+          "sha256": "cc98863884d37f1cab8fdd8f782204d1c2a3d71fafdf5f5f6093993c7a8b5eb1",
+          "size_bytes": 10940
+        },
+        {
+          "md5": "df443ea854cd74c262e821ceec0cc99e",
+          "name": "pso_patcher-2.0-cdi/README.3rdparty",
+          "sha256": "0df9a6343c7a966b253c0dfcc63c02aeaddbd42ce47238a9e9a4a098ef32021a",
+          "size_bytes": 2944
+        },
+        {
+          "md5": "227ee7781ea905627cf3697eaf65828b",
+          "name": "pso_patcher-2.0-cdi/loader.cdi",
+          "sha256": "04232bc47b2ee0185ef63b51143785c51147574f37c40bcbc0fccaee18671768",
+          "size_bytes": 8736577
+        }
+      ],
+      "modification": "utility",
+      "provenance": "User-supplied; utility identity inferred from archive and member names; source not independently authenticated",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Sylverant PSO Patcher v2.0",
+      "variant": "Private-server boot utility"
+    },
+    {
+      "archive": "q3a-custom-8p-cdi.zip",
+      "archive_hashes": {
+        "md5": "f0e7b773318a4ce5aecd5b0029eae10c",
+        "sha256": "c288ec638cadfe4b7370b54d3cc79884641d78b78dca986a2c3b362ca95fcaef",
+        "size_bytes": 628275251
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "6d0f765752bd738decf915e42bc163f9",
+          "name": "q3a-custom-8p.cdi",
+          "sha256": "6df4f55dcd3ff372935f674218ce9dd052f2123b2361f8c30a1eea9a1ebe68f0",
+          "size_bytes": 814420153
+        }
+      ],
+      "members": [
+        {
+          "md5": "6d0f765752bd738decf915e42bc163f9",
+          "name": "q3a-custom-8p.cdi",
+          "sha256": "6df4f55dcd3ff372935f674218ce9dd052f2123b2361f8c30a1eea9a1ebe68f0",
+          "size_bytes": 814420153
+        }
+      ],
+      "modification": "mod",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Quake III Arena",
+      "variant": "Custom maps and 8-player mod"
+    },
+    {
+      "archive": "q3a-retail-8p-cdi.zip",
+      "archive_hashes": {
+        "md5": "6ee5c5ab1be77b70e60748f040c3e86e",
+        "sha256": "3264b2110e6b9c49659dcf9aa1f806c178f0cdedc19aca983969ac7946bfabd6",
+        "size_bytes": 617016606
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "a19348f7e89858e4612388e3b68bd8ae",
+          "name": "q3a-retail-8p.cdi",
+          "sha256": "db616a2354384755222cb298cfd21c11da754f768570528b8d0d88f79f2d41c8",
+          "size_bytes": 806533815
+        }
+      ],
+      "members": [
+        {
+          "md5": "a19348f7e89858e4612388e3b68bd8ae",
+          "name": "q3a-retail-8p.cdi",
+          "sha256": "db616a2354384755222cb298cfd21c11da754f768570528b8d0d88f79f2d41c8",
+          "size_bytes": 806533815
+        }
+      ],
+      "modification": "mod",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Quake III Arena",
+      "variant": "Retail maps and 8-player mod"
+    },
+    {
+      "archive": "rune-jade-patched-cdi.zip",
+      "archive_hashes": {
+        "md5": "778e8d29e8c6642f9e4435abba6e3ec5",
+        "sha256": "ef392a5245e4c75eb20494aaba73fff3518bd7c91411a6561aa571d7466ecede",
+        "size_bytes": 253132194
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "f3a3f216f5d944ba491df261ba4b4f4a",
+          "name": "rune-jade-patched.cdi",
+          "sha256": "8abceafa3d61842fd3d83fc299e1600aff1ea6f78a826fb94630d1952120b741",
+          "size_bytes": 549692215
+        }
+      ],
+      "members": [
+        {
+          "md5": "f3a3f216f5d944ba491df261ba4b4f4a",
+          "name": "rune-jade-patched.cdi",
+          "sha256": "8abceafa3d61842fd3d83fc299e1600aff1ea6f78a826fb94630d1952120b741",
+          "size_bytes": 549692215
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Rune Jade",
+      "variant": "Private-server patch and partial English translation"
+    },
+    {
+      "archive": "rune-jade-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "1e588c0cfea03394ab3083b5d4cb8c8e",
+        "sha256": "758f0e6ead9d86eb6221521a39ce4bb2a9154d438faedc402f4abe0ea548df31",
+        "size_bytes": 185513893
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "6ee069a2e0f616dfd540a592e3f30ef6907729eaed8ea643d964955f9c082ad6",
+          "md5": "3405c4fdf756ac5dac372c3f547b5449",
+          "name": "Rune Jade (Server Patched)/rune-jade-patched.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "8d8006d0b7849a949a85d1e7867eef83ceb03b40",
+            "sha1": "cc3d96968cc19e5a61be353b415af1f6173f45f4"
+          },
+          "sha256": "b81270dd6d8f04e8ccdbb0e952f4db8326d844ce21bf77e76907632c33ff9928",
+          "size_bytes": 113,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 600,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "16b47258c550219292e834f6517ede28",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "f2905c2e21fd6c4c008094788472bd71df410bac36d78da9e217d81e1b2dab71",
+              "size_bytes": 262144,
+              "type": 4
+            },
+            {
+              "lba": 314832,
+              "md5": "3cc8acf70ef54ce553a0bfeaccf724cd",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "21fbaf24c227de5ecdda018fce1026ad9f937a61bb570ad9c3a272e954853f32",
+              "size_bytes": 479883264,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Rune Jade (Server Patched)/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "16b47258c550219292e834f6517ede28",
+          "name": "Rune Jade (Server Patched)/track03.iso",
+          "sha256": "f2905c2e21fd6c4c008094788472bd71df410bac36d78da9e217d81e1b2dab71",
+          "size_bytes": 262144
+        },
+        {
+          "format": "iso",
+          "md5": "3cc8acf70ef54ce553a0bfeaccf724cd",
+          "name": "Rune Jade (Server Patched)/track04.iso",
+          "sha256": "21fbaf24c227de5ecdda018fce1026ad9f937a61bb570ad9c3a272e954853f32",
+          "size_bytes": 479883264
+        }
+      ],
+      "members": [
+        {
+          "md5": "3405c4fdf756ac5dac372c3f547b5449",
+          "name": "Rune Jade (Server Patched)/rune-jade-patched.gdi",
+          "sha256": "b81270dd6d8f04e8ccdbb0e952f4db8326d844ce21bf77e76907632c33ff9928",
+          "size_bytes": 113
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Rune Jade (Server Patched)/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Rune Jade (Server Patched)/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "16b47258c550219292e834f6517ede28",
+          "name": "Rune Jade (Server Patched)/track03.iso",
+          "sha256": "f2905c2e21fd6c4c008094788472bd71df410bac36d78da9e217d81e1b2dab71",
+          "size_bytes": 262144
+        },
+        {
+          "md5": "3cc8acf70ef54ce553a0bfeaccf724cd",
+          "name": "Rune Jade (Server Patched)/track04.iso",
+          "sha256": "21fbaf24c227de5ecdda018fce1026ad9f937a61bb570ad9c3a272e954853f32",
+          "size_bytes": 479883264
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Rune Jade",
+      "variant": "Private-server patch and partial English translation"
+    },
+    {
+      "archive": "sega-tetris-english-cdi.zip",
+      "archive_hashes": {
+        "md5": "f9ddb66ed7b9637eb5d8c1b9a7c97283",
+        "sha256": "9a4d11b8a0e47ce611baf80bb851a6ac8fc1d06c5bfe59ec48b3e6918b5ccde5",
+        "size_bytes": 32898491
+      },
+      "expected_format": "cdi",
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "d5adce241cc55938f288837aa5556ccb",
+          "name": "sega-tetris-english.cdi",
+          "sha256": "0014a2b2cafc3d10c046e923cf411cc4ac9c6877e2be828233ca8ca9405ff0c3",
+          "size_bytes": 74732002
+        }
+      ],
+      "members": [
+        {
+          "md5": "d5adce241cc55938f288837aa5556ccb",
+          "name": "sega-tetris-english.cdi",
+          "sha256": "0014a2b2cafc3d10c046e923cf411cc4ac9c6877e2be828233ca8ca9405ff0c3",
+          "size_bytes": 74732002
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Sega Tetris",
+      "variant": "English menus and private-server patch"
+    },
+    {
+      "archive": "sega-tetris-english-gdi.zip",
+      "archive_hashes": {
+        "md5": "7477d06f5005b90b40061a007f3edbe8",
+        "sha256": "8e76d457f2e44d354e732ba93206da737990a8343b3ba30d3f2fa27815f3364c",
+        "size_bytes": 24474918
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "59e2a6d81471737f3d50fdcac5810a2e79d1b3d085198d8620dd7744201dff3e",
+          "md5": "2eefede42ce36b4187b12bf3102b4920",
+          "name": "Sega Tetris/sega-tetris-english.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "6334da09bb5f8b13477e176a4a17b2d3d1f31cf2",
+            "sha1": "96008103a85b80affbb0fd298e5764b9e5011006"
+          },
+          "sha256": "d4f71620334eab3f808ba20d4f11de0577140a361663f1e72cf4b1ed39ce9ba4",
+          "size_bytes": 113,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 450,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "1838ef17aa0342029f32283ff67ab14c",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "b88084daa6436f0cb729a312c33f2f1538cf47d0dd79fd0ec87b3a4182a00035",
+              "size_bytes": 69632,
+              "type": 4
+            },
+            {
+              "lba": 517838,
+              "md5": "6df5a2eec956d3db539b7f1ea6edaa92",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "a03a7b08f9ee57832baeb08f078772bef35a8bd2413c20d9dfcdb867d3470f2d",
+              "size_bytes": 64126976,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Sega Tetris/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "1838ef17aa0342029f32283ff67ab14c",
+          "name": "Sega Tetris/track03.iso",
+          "sha256": "b88084daa6436f0cb729a312c33f2f1538cf47d0dd79fd0ec87b3a4182a00035",
+          "size_bytes": 69632
+        },
+        {
+          "format": "iso",
+          "md5": "6df5a2eec956d3db539b7f1ea6edaa92",
+          "name": "Sega Tetris/track04.iso",
+          "sha256": "a03a7b08f9ee57832baeb08f078772bef35a8bd2413c20d9dfcdb867d3470f2d",
+          "size_bytes": 64126976
+        }
+      ],
+      "members": [
+        {
+          "md5": "2eefede42ce36b4187b12bf3102b4920",
+          "name": "Sega Tetris/sega-tetris-english.gdi",
+          "sha256": "d4f71620334eab3f808ba20d4f11de0577140a361663f1e72cf4b1ed39ce9ba4",
+          "size_bytes": 113
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Sega Tetris/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Sega Tetris/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "1838ef17aa0342029f32283ff67ab14c",
+          "name": "Sega Tetris/track03.iso",
+          "sha256": "b88084daa6436f0cb729a312c33f2f1538cf47d0dd79fd0ec87b3a4182a00035",
+          "size_bytes": 69632
+        },
+        {
+          "md5": "6df5a2eec956d3db539b7f1ea6edaa92",
+          "name": "Sega Tetris/track04.iso",
+          "sha256": "a03a7b08f9ee57832baeb08f078772bef35a8bd2413c20d9dfcdb867d3470f2d",
+          "size_bytes": 64126976
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Sega Tetris",
+      "variant": "English menus and private-server patch"
+    },
+    {
+      "archive": "sega-tetris-patched-gdi.zip",
+      "archive_hashes": {
+        "md5": "d4c7528e94589f61887a749250dd2fbd",
+        "sha256": "6ffbcdd26537fbbb03f1b101ce2aaccf4ee9a7a217a5b58850bfd9ac8e15ad83",
+        "size_bytes": 24474975
+      },
+      "expected_format": "gdi",
+      "images": [
+        {
+          "format": "gdi",
+          "layout_sha256": "30953e9c085e7ba1fa0adc477bb742c9e24facd5294d290c56f05deadeea0f16",
+          "md5": "2eefede42ce36b4187b12bf3102b4920",
+          "name": "Sega Tetris/sega-tetris-patched.gdi",
+          "reference_chd": {
+            "chdman_version": "0.276",
+            "data_sha1": "88ec13b920ea43e6129984f4b12ab1c4e4976ffb",
+            "sha1": "56cd925e8d7452e1f6e7308f57f4b0b44610e2d6"
+          },
+          "sha256": "d4f71620334eab3f808ba20d4f11de0577140a361663f1e72cf4b1ed39ce9ba4",
+          "size_bytes": 113,
+          "tracks": [
+            {
+              "lba": 0,
+              "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+              "number": 1,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+              "size_bytes": 356352,
+              "type": 4
+            },
+            {
+              "lba": 450,
+              "md5": "1234dd57f3af7775d57493b54d59bceb",
+              "number": 2,
+              "offset": 0,
+              "sector_size": 2352,
+              "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+              "size_bytes": 705600,
+              "type": 0
+            },
+            {
+              "lba": 45000,
+              "md5": "1838ef17aa0342029f32283ff67ab14c",
+              "number": 3,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "b88084daa6436f0cb729a312c33f2f1538cf47d0dd79fd0ec87b3a4182a00035",
+              "size_bytes": 69632,
+              "type": 4
+            },
+            {
+              "lba": 517838,
+              "md5": "6fd9b4a99b64e7451dba9d4c0a9a9665",
+              "number": 4,
+              "offset": 0,
+              "sector_size": 2048,
+              "sha256": "28ed6d8c41e5659a3543a035188f702d8820d58253150cd27c9b4d8dbce6ba7d",
+              "size_bytes": 64126976,
+              "type": 4
+            }
+          ]
+        },
+        {
+          "format": "iso",
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Sega Tetris/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "format": "iso",
+          "md5": "1838ef17aa0342029f32283ff67ab14c",
+          "name": "Sega Tetris/track03.iso",
+          "sha256": "b88084daa6436f0cb729a312c33f2f1538cf47d0dd79fd0ec87b3a4182a00035",
+          "size_bytes": 69632
+        },
+        {
+          "format": "iso",
+          "md5": "6fd9b4a99b64e7451dba9d4c0a9a9665",
+          "name": "Sega Tetris/track04.iso",
+          "sha256": "28ed6d8c41e5659a3543a035188f702d8820d58253150cd27c9b4d8dbce6ba7d",
+          "size_bytes": 64126976
+        }
+      ],
+      "members": [
+        {
+          "md5": "2eefede42ce36b4187b12bf3102b4920",
+          "name": "Sega Tetris/sega-tetris-patched.gdi",
+          "sha256": "d4f71620334eab3f808ba20d4f11de0577140a361663f1e72cf4b1ed39ce9ba4",
+          "size_bytes": 113
+        },
+        {
+          "md5": "71a2a86f4f0558cc4e6d2f9fe57492a1",
+          "name": "Sega Tetris/track01.iso",
+          "sha256": "798ee2fbbdc55ee4cc483c8079c80a5b11c80f9dae6de50d5b328d953ef51936",
+          "size_bytes": 356352
+        },
+        {
+          "md5": "1234dd57f3af7775d57493b54d59bceb",
+          "name": "Sega Tetris/track02.raw",
+          "sha256": "bbbf3baab8a5dc22f0ccabe9c9e753a0ec5a58713d6eab66ea37813498a1625a",
+          "size_bytes": 705600
+        },
+        {
+          "md5": "1838ef17aa0342029f32283ff67ab14c",
+          "name": "Sega Tetris/track03.iso",
+          "sha256": "b88084daa6436f0cb729a312c33f2f1538cf47d0dd79fd0ec87b3a4182a00035",
+          "size_bytes": 69632
+        },
+        {
+          "md5": "6fd9b4a99b64e7451dba9d4c0a9a9665",
+          "name": "Sega Tetris/track04.iso",
+          "sha256": "28ed6d8c41e5659a3543a035188f702d8820d58253150cd27c9b4d8dbce6ba7d",
+          "size_bytes": 64126976
+        }
+      ],
+      "modification": "network",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "Sega Tetris",
+      "variant": "Japanese private-server patch"
+    },
+    {
+      "archive": "xdp_le_r4.zip",
+      "archive_hashes": {
+        "md5": "abff062f490c546e468c1ede8ce27361",
+        "sha256": "6d3de610bede60741015746e4e2634b74385d891bc20c80647e21830a429c836",
+        "size_bytes": 91758778
+      },
+      "expected_format": null,
+      "images": [
+        {
+          "format": "cdi",
+          "md5": "cfb9e5089cbf15557c0b82c7d477e70f",
+          "name": "XDP Limited Edition R4.cdi",
+          "sha256": "37bddc0fa72f3e5ffced306591a650535b2dd47c027212fe33605ac8a4671613",
+          "size_bytes": 810756441
+        }
+      ],
+      "members": [
+        {
+          "md5": "08487a11e24a4c15832b7cd7bce4cd3d",
+          "name": "Burning Info.txt",
+          "sha256": "d02da3ef940a194bfec15dc61ce46759ba492c2c87e6de7548fb5eddb5e5e713",
+          "size_bytes": 2071
+        },
+        {
+          "md5": "8dc6657c574110c6c64c5328878e9307",
+          "name": "README.TXT",
+          "sha256": "ff7aaa63353f0aca34eade13f31eecd6508777f4d954398d2b9e41f6087c58a9",
+          "size_bytes": 13407
+        },
+        {
+          "md5": "cfb9e5089cbf15557c0b82c7d477e70f",
+          "name": "XDP Limited Edition R4.cdi",
+          "sha256": "37bddc0fa72f3e5ffced306591a650535b2dd47c027212fe33605ac8a4671613",
+          "size_bytes": 810756441
+        }
+      ],
+      "modification": "utility",
+      "provenance": "user-supplied; source filename matched only",
+      "source": "https://dreamcastlive.net/downloads/",
+      "title": "XDP Web Browser",
+      "variant": "Custom browser"
+    }
+  ],
+  "errors": [],
+  "missing_listed_archives": [
+    "culdcept-ii-english-gdi.zip",
+    "ddp-patched-cdi.zip",
+    "golf-shiyouyo-2-patched-cdi.zip",
+    "sega-tetris-patched-cdi.zip"
+  ],
+  "provenance_note": "Locally calculated hashes of user-supplied archives; not publisher-authenticated or online-tested.",
+  "reference_source": "https://dreamcastlive.net/downloads/",
+  "schema_version": 1
+}

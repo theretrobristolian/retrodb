@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 from datetime import date, datetime, timezone
 import os
 import re
@@ -32,7 +33,7 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
         filename = row["filename"]
         if (relative.is_absolute() or not relative.parts or
                 any(p.startswith((".", "OLD_", "NEW_")) or "\\" in p or ":" in p for p in relative.parts)
-                or relative.name != filename or row["format"] not in ("chd", "gdi")
+                or relative.name != filename or row["format"] not in ("chd", "gdi", "cdi")
                 or relative.suffix.lower() != "." + row["format"]):
             raise ValueError("Unsafe Dreamcast audit path")
         if row["ra_status"] not in {"SUPPORTED", "NO_SET", "UNMATCHED", "AMBIGUOUS", "HASH_ERROR", "NOT_CHECKED"}:
@@ -42,6 +43,17 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
             raise ValueError("Invalid verified RA identity")
         if int(row["size_bytes"]) <= 0:
             raise ValueError("Invalid disc size")
+        reference = json.loads(row["dreamcast_reference"]) if row.get("dreamcast_reference") else None
+        if reference is not None:
+            keys = {"archive", "title", "variant", "modification", "region", "method"}
+            if (not isinstance(reference, dict) or set(reference) != keys or
+                    any(not isinstance(v, str) or len(v) > 255 for v in reference.values()) or
+                    reference["modification"] not in {"network", "translation", "mod", "utility"} or
+                    reference["method"] != {"gdi":"GDI_TRACKS","chd":"CHD_VERIFIED","cdi":"CDI_SHA256"}[row["format"]]):
+                raise ValueError("Invalid Dreamcast reference metadata")
+        if row["format"] == "cdi" and reference is None:
+            raise ValueError("CDI requires exact reference evidence")
+        row["reference"] = reference
         paths.append(relative.as_posix())
     if len(paths) != len({p.casefold() for p in paths}):
         raise ValueError("Duplicate Dreamcast paths")
@@ -98,6 +110,7 @@ def sync(audit_path: Path, mount_root: Path) -> tuple[int, int]:
             item.last_seen_at = now
             item.is_missing = False
             status = row["ra_status"]
+            item.dreamcast_reference = row["reference"]
             item.ra_hash = row["ra_hash"].lower() or None
             item.ra_game_id = int(row["ra_game_id"]) if status in ("SUPPORTED", "NO_SET") else None
             item.ra_game_title = (row["ra_title"] if item.ra_game_id else row["title"])[:500]

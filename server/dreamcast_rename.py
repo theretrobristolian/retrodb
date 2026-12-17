@@ -71,29 +71,29 @@ def tracks(descriptor):
     return names
 
 
-def discover(root):
+def discover(root, formats=(".chd", ".gdi")):
     """Root loose CHDs/GDIs, root game folders, and one level under format folders."""
     for child in sorted(root.iterdir()):
         if child.name.startswith((".", "OLD_", "NEW_")) or child.is_symlink():
             continue
-        if child.is_file() and child.suffix.lower() in (".chd",".gdi"):
+        if child.is_file() and child.suffix.lower() in formats:
             yield child
         elif child.is_dir():
-            if child.name.lower() in ("chd","gdi"):
+            if child.name.lower() in tuple(x[1:] for x in formats):
                 for item in sorted(child.iterdir()):
                     if item.name.startswith((".", "OLD_", "NEW_")) or item.is_symlink():
                         continue
-                    if item.is_file() and item.suffix.lower() in (".chd",".gdi"):
+                    if item.is_file() and item.suffix.lower() in formats:
                         yield item
                     elif item.is_dir():
-                        yield from descriptors(item)
+                        yield from descriptors(item, formats)
             else:
-                yield from descriptors(child)
+                yield from descriptors(child, formats)
 
 
-def descriptors(folder):
+def descriptors(folder, formats=(".chd", ".gdi")):
     for p in sorted(folder.iterdir()):
-        if regular(p) and p.suffix.lower() in (".chd",".gdi") and not p.name.startswith(("OLD_", ".")):
+        if regular(p) and p.suffix.lower() in formats and not p.name.startswith(("OLD_", ".")):
             yield p
 
 

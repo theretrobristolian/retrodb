@@ -501,12 +501,20 @@ def megacd_display_alias(title: str, filename: str) -> str:
 
 
 
+def dreamcast_region(item):
+    reference = getattr(item, "dreamcast_reference", None)
+    region = reference.get("region") if reference else None
+    if region in ("Japan", "USA"):
+        return {"Japan": "🇯🇵", "USA": "🇺🇸"}[region], region + " (matched reference release hint)"
+    return disc_region(item.filename, "dreamcast")
+
+
 def name(item: LibraryItem, slug: str | None = None) -> str:
     filename = PurePosixPath(item.filename).stem
     title = (filename if slug == "playstation-3" else
              ((item.ra_game_title or "").strip() or gamedb_title(item, slug) or filename))
     if slug == "dreamcast":
-        return dreamcast_display_name(item.filename, title)
+        return dreamcast_display_name(item.filename, title, getattr(item, "dreamcast_reference", None))
     if slug == "playstation" and disc_id(item) == "SLES-03120":
         title = "3, 2, 1, Smurf! My First Racing Game"
     title = re.sub(r"^(?:OLD_|NEW_)", "", title, flags=re.I)
@@ -865,7 +873,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
             candidate_items = [i for i in candidate_items if name(i, item_slug(i)).casefold().startswith(letter.casefold())]
         if online_filter != "all":
             candidate_items = [i for i in candidate_items if dreamcast_online_matches(
-                dreamcast_online(i.filename, i.ra_game_title or ""), online_filter)]
+                dreamcast_online(i.filename, i.ra_game_title or "", getattr(i, "dreamcast_reference", None)), online_filter)]
         matched_filter = lambda i: ra_supported(i, item_slug(i))
         if ra_filter == "yes":
             candidate_items = [i for i in candidate_items if matched_filter(i)]
@@ -916,6 +924,8 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
         disc = disc_id(item)
         supported = ra_supported(item, item_slug(item))
         region_flag, region_label = disc_region(item.filename if item_slug(item) in ("sega-32x", "sg1000", "gamegear", "master-system", "gameboy", "gameboycolor", "gameboyadvance", "megacd", "saturn", "dreamcast", "gamecube") else disc, item_slug(item))
+        if item_slug(item) == "dreamcast":
+            region_flag, region_label = dreamcast_region(item)
         badge = sega32x_ra_label(item, supported) if item_slug(item) == "sega-32x" else ('Verified RetroAchievements hash and achievement set' if supported else ('Registered hash; no achievement set' if item_slug(item) in ('sg1000', 'gamegear', 'master-system', 'gameboy', 'gameboycolor', 'gameboyadvance', 'megacd', 'saturn', 'dreamcast', 'gamecube') and item.ra_game_id and item.ra_match_status == 'matched' else 'No verified RetroAchievements match: ' + (item.ra_match_status or 'unknown')))
         disc_cell = ('<span class="pill serial" title="Release type inferred from filename and RA catalogue">' +
                      escape(sega32x_type(item.filename, item.ra_game_title or "")) + '</span>') if item_slug(item) == "sega-32x" else ('<span class="pill serial">' + escape(disc) + '</span>' if disc else '—')
@@ -985,7 +995,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
             ra_cell = "N/A"
         flycast_cell = ""
         if dreamcast_only:
-            capability = dreamcast_online(item.filename, item.ra_game_title or "")
+            capability = dreamcast_online(item.filename, item.ra_game_title or "", getattr(item, "dreamcast_reference", None))
             dots = "".join(dc_status_dot(indicator) for indicator in dreamcast_indicators(capability))
             flycast_cell = f'<td data-column="flycast"><div class="dc-online-grid">{dots}</div></td>'
         thumbnail = (f'<img src="/art/vita/{item.id}/icon" alt="" loading="lazy" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:8px" onerror="this.hidden=true">' if item_slug(item) == "playstation-vita" else "")
@@ -1036,8 +1046,8 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
 <div class="panel library-scroll{' dreamcast-library' if dreamcast_only else ''}"><table><thead><tr><th data-column="title" scope="col">Game</th><th data-column="disc" scope="col">{"Type" if sega32_only or dreamcast_only or gamecube_only or xbox_only else "Disc ID"}</th>
 <th data-column="region" scope="col">Region</th>{'' if no_ra else '<th data-column="ra" scope="col" title="RetroAchievements">RA</th>'}{dc_online_header() if dreamcast_only else ''}</tr></thead>
 <tbody>{''.join(rows) or ('<tr><td data-empty-library colspan="' + str(3 if no_ra else 5 if dreamcast_only else 4) + '">No games match the current filters.</td></tr>')}</tbody></table></div>
-{'<div class="dc-online-legend"><span><i class="dc-status-dot green">✓</i> Documented / labelled</span><span><i class="dc-status-dot red">×</i> Unsupported / offline / no patch listed</span><span><i class="dc-status-dot amber">?</i> Check / patch needed</span><span><i class="dc-status-dot na">–</i> N/A</span></div>' if dreamcast_only else ''}
-<p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements. Online dots are reference-based, not local gameplay tests. B/M/P/D/C = BBA, modem, DreamPi patch, DreamPi, DCNet. Open a game for details.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
+{'<div class="dc-online-legend"><span><i class="dc-status-dot green">✓</i> Documented / verified</span><span><i class="dc-status-dot red">×</i> Unsupported / offline / no patch listed</span><span><i class="dc-status-dot amber">?</i> Check / unverified label / patch needed</span><span><i class="dc-status-dot na">–</i> N/A</span></div>' if dreamcast_only else ''}
+<p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'CHD, GDI and reference-matched CDI are separate images. Gold trophies require verified RA hashes and achievements. Green Patch means an exact Dreamcast Live network-image reference match. Online dots are not local gameplay tests. B/M/P/D/C = BBA, modem, DreamPi patch, DreamPi, DCNet. Open a game for details.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
 {f'<p class="muted meta-source">Network references: <a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live</a> · <a href="{DCNET_SOURCE}" target="_blank" rel="noopener noreferrer">DCNet</a> · <a href="{DREAMPI_SOURCE}" target="_blank" rel="noopener noreferrer">DreamPi guide</a> · <a href="{DOWNLOADS_SOURCE}" target="_blank" rel="noopener noreferrer">Patch reference</a></p>' if dreamcast_only else ''}
 <div class="toolbar">{prev_link}{next_link}</div>
 <script>
@@ -1428,8 +1438,8 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
     collection_panel = (f'<section class="card"><h2>Your copy</h2>'
                         f'{detail("Console", platform.name if platform else None)}'
                         f'{detail("Filename", item.filename)}{detail("Format", item.extension.upper())}{hash_panel}{vita_panel}'
-                        f'{detail("Region", disc_region(item.filename, slug)[1]) if slug == "dreamcast" else ""}'
-                        f'{detail("Dump verification", "Structural audit only; full TOSEC / Redump track verification not established") if slug == "dreamcast" else ""}'
+                        f'{detail("Region", dreamcast_region(item)[1]) if slug == "dreamcast" else ""}'
+                        f'{detail("Dump verification", "Reference-matched images are separately identified below; full TOSEC / Redump verification not established") if slug == "dreamcast" else ""}'
                         f'{detail("Title ID" if platform and platform.slug in ("xbox","playstation-vita") else "Disc ID", disc_id(item)) if not (platform and platform.slug == "sega-32x") else detail("Release type", sega32x_type(item.filename, item.ra_game_title or ""))}'
                         f'{detail("Region", disc_region(disc_id(item), platform.slug)[0] + " " + disc_region(disc_id(item), platform.slug)[1]) if platform and platform.slug in ("playstation-3", "wii") else ""}'
                         f'{detail("RA result", sega32x_ra_label(item, ra_supported(item, "sega-32x"))) if platform and platform.slug == "sega-32x" else ""}'
@@ -1438,7 +1448,7 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                         f'<details class="technical-details"><summary>File and collection details</summary>{technical}</details></section>')
     online_section = (f'<section class="card"><h2>Online compatibility</h2>{online_panel}</section>' if online else "")
     if slug == "dreamcast":
-        capability = dreamcast_online(item.filename, item.ra_game_title or "")
+        capability = dreamcast_online(item.filename, item.ra_game_title or "", getattr(item, "dreamcast_reference", None))
         online_indicators = "".join(
             f'<div class="dc-online-detail">{dc_status_dot(indicator)}<div><strong>{escape(indicator.label)}</strong><br>{escape(indicator.detail)}</div></div>'
             for indicator in dreamcast_indicators(capability))
@@ -1447,7 +1457,8 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
             f'{detail("Historical online", capability.description)}'
             f'{detail("Flycast", "Not tested" if capability.connection else capability.label)}'
             f'{online_indicators}'
-            f'{detail("Image patch label", ", ".join(capability.patches) + " (filename only; not verified)" if capability.patches else "No explicit network patch label; contents unknown")}'
+            f'{detail("Dreamcast Live reference", capability.reference["archive"] + " · " + capability.reference["variant"] + " · " + capability.reference["method"] + " (exact local reference match; publisher provenance and connection not verified)" if capability.reference else "No exact reference match recorded")}'
+            f'{detail("Image patch label", ", ".join(capability.patches) if capability.reference else (", ".join(capability.patches) + " (filename only; not verified)" if capability.patches else "No explicit network patch label; contents unknown"))}'
             f'<p class="muted"><a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live</a> · '
             f'<a href="{DCNET_SOURCE}" target="_blank" rel="noopener noreferrer">DCNet reference</a> · '
             f'<a href="{DREAMPI_SOURCE}" target="_blank" rel="noopener noreferrer">DreamPi guide</a> · <a href="{DOWNLOADS_SOURCE}" target="_blank" rel="noopener noreferrer">Patch reference</a></p></section>')

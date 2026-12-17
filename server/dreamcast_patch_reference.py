@@ -47,6 +47,7 @@ for stem, info in VARIANTS.items():
     for fmt in formats:
         sep = "_" if stem == "daytona_jp_patched" else "-"
         KNOWN[f"{stem}{sep}{fmt}.zip"] = (*info, fmt)
+KNOWN["pso_patcher_2.0_cdi.zip"] = ("Sylverant PSO Patcher v2.0", "Private-server boot utility", "utility", "cdi")
 KNOWN["dream-explorer.zip"] = ("Dream Explorer / VMU Tool", "Utility", "utility", None)
 KNOWN["xdp_le_r4.zip"] = ("XDP Web Browser", "Custom browser", "utility", None)
 
