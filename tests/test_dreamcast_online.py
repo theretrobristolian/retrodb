@@ -1,7 +1,7 @@
 """Regression fixtures for historical Dreamcast networking hints."""
 import unittest
 
-from retrodb.dreamcast_online import classify, matches_filter, display_name, patch_tags
+from retrodb.dreamcast_online import classify, matches_filter, display_name, patch_tags, indicators
 
 
 class DreamcastOnlineTests(unittest.TestCase):
@@ -72,6 +72,40 @@ class DreamcastOnlineTests(unittest.TestCase):
         self.assertIn("region check", classify("ChuChu Rocket! (USA).gdi").dcnet)
         self.assertEqual(classify("Phantasy Star Online Ver. 2 (Europe).gdi").dcnet, "External · region check")
         self.assertFalse(matches_filter(classify("Power Stone 2 (USA).gdi"), "dcnet"))
+    def test_online_indicators_use_separate_evidence(self):
+        def states(filename):
+            return tuple(x.state for x in indicators(classify(filename)))
+
+        # US 4x4: modem, documented DreamPi/DCNet, no disc patch listed.
+        self.assertEqual(states("4x4 Evolution (USA).gdi"), ("red", "green", "red", "green", "green"))
+        # DreamPi patch label is not verification of the patched disc.
+        self.assertEqual(states("Daytona USA 2001 (Japan).gdi"), ("red", "green", "amber", "amber", "amber"))
+        self.assertEqual(states("Daytona USA 2001 (Japan) (DREAMPI).gdi"), ("red", "green", "green", "green", "amber"))
+        self.assertEqual(states("Daytona USA 2001 (Japan) (DCNET).gdi"), ("red", "green", "amber", "amber", "amber"))
+        self.assertEqual(states("Quake III Arena (USA).chd")[:4], ("green", "green", "red", "green"))
+        self.assertEqual(states("Gundam Battle Online (Japan).gdi")[3], "red")
+        self.assertEqual(states("Power Stone 2 (Japan).gdi")[3], "amber")
+        self.assertEqual(states("Power Stone 2 (USA).gdi"), ("na",)*5)
+        self.assertEqual(states("Quake III Arena.gdi"), ("amber",)*5)
+        self.assertEqual(states("Bomberman Online (USA).gdi"), ("green", "green", "red", "green", "green"))
+        self.assertEqual(states("Outtrigger (Japan).gdi")[-1], "green")
+        self.assertEqual(states("Sonic Adventure (USA).gdi")[3], "amber")
+        self.assertEqual(states("Sega Tetris (Japan).gdi")[2:4], ("amber", "green"))
+
+    def test_download_reference_not_generic_mod_or_boot_disc(self):
+        self.assertTrue(matches_filter(classify("Rune Jade (Japan).chd"), "patch-available"))
+        self.assertTrue(matches_filter(classify("PBA Tour Bowling 2001 (USA).gdi"), "patch-available"))
+        for filename in ("Quake III Arena (USA).gdi", "Phantasy Star Online (USA).gdi", "Culdcept II (Japan).gdi"):
+            self.assertFalse(matches_filter(classify(filename), "patch-available"))
+        self.assertTrue(matches_filter(classify("Aero Dancing i (Japan).gdi"), "patch-required"))
+        self.assertFalse(matches_filter(classify("Aero Dancing i (Japan).gdi"), "patch-available"))
+        self.assertTrue(matches_filter(classify("Sega Tetris (Japan) (DREAMPI).chd"), "dreampi-patched"))
+        self.assertFalse(matches_filter(classify("Sega Tetris (Japan) (DCNET).chd"), "dreampi-patched"))
+        self.assertTrue(matches_filter(classify("4x4 Evo (USA).gdi"), "dreampi-ready"))
+        self.assertFalse(matches_filter(classify("Rune Jade (Japan).gdi"), "dreampi-ready"))
+        self.assertTrue(matches_filter(classify("Rune Jade (Japan) (DREAMPI).gdi"), "dreampi-ready"))
+        self.assertFalse(matches_filter(classify("Gundam Battle Online (Japan).gdi"), "dreampi"))
+
 
 if __name__ == "__main__":
     unittest.main()

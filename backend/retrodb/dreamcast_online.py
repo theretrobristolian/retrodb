@@ -13,6 +13,7 @@ import unicodedata
 SOURCE = "https://dreamcastlive.net/games/"
 DCNET_SOURCE = "https://github.com/TheArcadeStriker/flycast-wiki/wiki/DCNet"
 DREAMPI_SOURCE = "https://dreamcastlive.net/connection-guide/"
+DOWNLOADS_SOURCE = "https://dreamcastlive.net/downloads/"
 
 # These are explicit labels supplied by the collector, not binary verification.
 # Keep DCNet and DreamPi separate; generic "Patched" proves neither.
@@ -166,6 +167,8 @@ class OnlineCapability:
     dcnet: str = ""
     dreampi: str = ""
     patches: tuple[str, ...] = ()
+    community: str = ""
+    patch_available: str = ""
 
     @property
     def label(self) -> str:
@@ -252,7 +255,13 @@ def _classify(filename: str, alternative_title: str = "") -> OnlineCapability:
     if kind == "features" and not dcnet.startswith("External") and key not in (_key("F355 Challenge"), _key("F355 Challenge Passione Rossa")):
         dcnet = ""
     dreampi = _service_match(_DREAMPI, key, regions)
-    return OnlineCapability(kind, label, dcnet=dcnet, dreampi=dreampi, patches=patch_tags(filename))
+    canonical = _CANONICAL.get(key, key)
+    community = _service_match(_COMMUNITY, canonical, regions)
+    patch_available = _service_match(_PATCH_DOWNLOADS, canonical, regions)
+    if community == "live" and canonical in _DCNET_HOSTED:
+        dcnet = "Hosted"
+    return OnlineCapability(kind, label, dcnet=dcnet, dreampi=dreampi, patches=patch_tags(filename),
+                            community=community, patch_available=patch_available)
 
 
 # DCNet wiki (maintainer-edited March 2025), Flycast release notes and
@@ -287,11 +296,13 @@ Patch-required U Internet Game Pack
 Patch-required J Daytona USA|Daytona USA 2001
 Setup U Daytona USA|Daytona USA 2001
 Patch-optional J Sega Tetris|Golf Shiyouyo 2 The New Challenge|Golf Shiyouyo 2 Aratanaru Chousen
-Setup-listed U 4x4 Evolution|4x4 Evo|Alien Front Online|Bomberman Online|Maximum Pool|NBA 2K1|NBA 2K2|NFL 2K1|NFL 2K2|NCAA 2K2|NCAA College Football 2K2|NCAA College Football 2K2 Road to the Rose Bowl|Ooga Booga|PBA Tour Bowling 2001|PBA Bowling 2001|World Series Baseball 2K2|Propeller Arena|Propeller Arena Aviation Battle Championship
+Setup-listed U 4x4 Evolution|4x4 Evo|Alien Front Online|Bomberman Online|Maximum Pool|The Next Tetris Online Edition|Next Tetris Online Edition|Next Tetris The Online Edition|NBA 2K1|NBA 2K2|NFL 2K1|NFL 2K2|NCAA 2K2|NCAA College Football 2K2|NCAA College Football 2K2 Road to the Rose Bowl|Ooga Booga|PBA Tour Bowling 2001|PBA Bowling 2001|World Series Baseball 2K2|Propeller Arena|Propeller Arena Aviation Battle Championship
 Original-listed E Planet Ring|Toy Racer|Monaco Grand Prix Online|Racing Simulation 2 Monaco Grand Prix Online|Racing Simulation 2 Online Monaco Grand Prix|Monaco Racing Simulation 2
 Original-listed JUE ChuChu Rocket|Chu Chu Rocket|F355 Challenge|F355 Challenge Passione Rossa|Phantasy Star Online|Phantasy Star Online Ver 1|Phantasy Star Online Ver 2|Phantasy Star Online Version 2|Phantasy Star Online v2
 Original-listed UE Quake III Arena|Quake 3 Arena|POD Speedzone|POD 2|POD 2 Multiplayer Online|Starlancer|Star Lancer|Worms World Party|Speed Devils Online|Speed Devils Online Racing
 Original-listed JU Outtrigger
+Setup-listed UE Driving Strikers|ClassiCube
+Setup-listed U Sega Swirl
 Original-listed J Culdcept II|Culdcept Second|Culdcept 2|Power Smash Tennis|Power Smash Sega Professional Tennis|Power Smash|Virtua Tennis|Mobile Suit Gundam Federation vs Zeon DX|Kidou Senshi Gundam Renpou vs Zeon & DX|Sega Rally 2|Sega Rally 2 Sega Rally Championship|Sega Rally Championship 2|Pro Yakyuu Team de Asobou Net|Pro Yakyu Team de Asobou Net
 """
 def _service_index(data):
@@ -307,6 +318,37 @@ def _service_index(data):
 
 _DCNET = _service_index(_DCNET_DATA)
 _DREAMPI = _service_index(_DREAMPI_DATA)
+
+# Match the dated Dreamcast Live status snapshot through the same release
+# alias table as hardware support. These values are not live server probes.
+_CANONICAL = {}
+for _line in _DATA.strip().splitlines():
+    _names = _line.split(" ", 3)[3].split("|")
+    for _alias in _names:
+        _CANONICAL[_key(_alias)] = _key(_names[0])
+
+_DCNET_HOSTED = {_key(name) for name in ("Bomberman Online", "F355 Challenge", "Outtrigger", "Propeller Arena", "Speed Devils Online")}
+
+_COMMUNITY = _service_index("""
+live E Monaco Grand Prix Online|Planet Ring|Toy Racer
+live EJU ChuChu Rocket|F355 Challenge|Phantasy Star Online|Crazy Taxi 2|Jet Set Radio|Samba de Amigo|Sega GT|Sonic Adventure|Sonic Adventure 2
+live EU ClassiCube|Driving Strikers|POD Speedzone|Quake III Arena|Speed Devils Online|Starlancer|Worms World Party|Metropolis Street Racer|Monkey Ball|Rayman 2|San Francisco Rush 2049|Shenmue Passport|Star Wars Episode I Racer|Vanishing Point
+live J Aero Dancing FSD|Aero Dancing i|Aero Dancing iSD|Culdcept II|Dee Dee Planet|Golf Shiyouyo 2 The New Challenge|Hundred Swords|Mobile Suit Gundam Federation vs Zeon DX|Power Smash Tennis|Pro Yakyuu Team de Asobou Net|Rune Jade|Sega Rally 2|Sega Tetris|Cool Cool Toon|Cosmic Smash
+live JU Daytona USA|Outtrigger|Sega Marine Fishing
+live U 4x4 Evolution|Alien Front Online|Bomberman Online|Internet Game Pack|Maximum Pool|NBA 2K1|NBA 2K2|NCAA 2K2|NFL 2K1|NFL 2K2|The Next Tetris Online Edition|Ooga Booga|PBA Tour Bowling 2001|Propeller Arena|Sega Swirl|World Series Baseball 2K2|Floigan Bros Episode 1
+offline EJU Tokyo Xtreme Racer 2|Virtua Athlete 2000
+offline J Gundam Battle Online|Kitaihei Gold|Net de Para Nekosogi Paradise|Nippon Pro Mahjong Renmei Dankurai Nintei Heisei Mahjong Shou|Net Versus Chess|Net Versus Hanafuda|Net Versus Igo|Net Versus Mahjong|Net Versus Renju Gomoku Narabe|Net Versus Reversi|Net Versus Shogi|Toukon Retsuden 4|Derby Tsuku 2|World Neverland Plus|World Neverland 2 Plus
+wip J Capcom vs SNK|Capcom vs SNK Millennium Fight 2000 Pro|Capcom vs SNK 2|Frame Gride|Guru Guru Onsen|Guru Guru Onsen 2|Guru Guru Onsen 3|Guru Guru BB|Hanagumi Taisen Columns 2|Heavy Metal Geomatrix|JoJo's Bizarre Adventure For Matching Service|Marvel vs Capcom 2|Netto de Tennis|Nettou Golf|Power Stone 2|Project Justice|Sakura Taisen Online Paris no Nagai Hibi|Sakura Taisen Online Teito no Yuugana Hibi|Spawn In the Demon's Hand|Street Fighter III 3rd Strike|Street Fighter Zero 3 For Matching Service|Super Puzzle Fighter II X For Matching Service|Super Street Fighter II X For Matching Service|Taisen Net Gimmick Capcom & Psikyo All Stars|Tech Romancer For Matching Service|Treasure Strike|Vampire Chronicle For Matching Service|Virtual On Oratorio Tangram
+wip U QuakeWorld|Unreal Tournament
+""")
+
+# Downloads page: server-redirected images are separate from VMU tools,
+# translations-only and gameplay mods. The PBA custom build is optional.
+_PATCH_DOWNLOADS = _service_index("""
+redirect J Aero Dancing FSD|Aero Dancing iSD|Daytona USA|Golf Shiyouyo 2 The New Challenge|Rune Jade|Sega Tetris|Dee Dee Planet|Hundred Swords
+redirect U Internet Game Pack
+optional U PBA Tour Bowling 2001
+""")
 
 
 def _service_match(index, key, regions):
@@ -362,11 +404,80 @@ def display_name(filename: str, title: str = "") -> str:
     return shown + "".join(f" ({tag})" for tag in tags)
 
 
+@dataclass(frozen=True)
+class Indicator:
+    label: str
+    state: str
+    detail: str
+
+
+def indicators(capability: OnlineCapability) -> tuple[Indicator, ...]:
+    """Five independent, accessible traffic lights; never imply a local test."""
+    c = capability
+    active = c.kind in ("multiplayer", "features")
+    if not active:
+        state = "amber" if c.kind == "review" else "na"
+        base = tuple(Indicator(label, state, c.description) for label in ("BBA", "Modem"))
+    else:
+        base = tuple(Indicator(label, "green" if label in c.connection else "red",
+                               f"Original release: {label} " + ("supported (not a modern server test)" if label in c.connection else "not listed as supported"))
+                     for label in ("BBA", "Modem"))
+
+    if "DREAMPI" in c.patches:
+        patch = Indicator("Patch", "green", "DreamPi patch label found in this filename; image contents not verified")
+    elif c.patch_available in ("redirect", "optional"):
+        patch = Indicator("Patch", "amber", "Dreamcast Live lists a " +
+                          ("server-redirection patch" if c.patch_available == "redirect" else "custom optional image") +
+                          "; this file has no DreamPi patch label")
+    elif c.dreampi.startswith("Patch-"):
+        patch = Indicator("Patch", "amber", "Patch mentioned in connection guide; no matching download or local DreamPi label confirmed")
+    elif not active:
+        patch = Indicator("Patch", "amber" if c.kind == "review" else "na", c.description)
+    elif c.dreampi and c.dreampi != "Region check" and not c.patch_available:
+        patch = Indicator("Patch", "red", "No DreamPi patched image listed for this release; an original-image setup is documented")
+    else:
+        patch = Indicator("Patch", "amber", "No release-specific DreamPi patch evidence confirmed")
+
+    if not active:
+        dp = Indicator("DreamPi", "amber" if c.kind == "review" else "na", c.description)
+    elif c.community == "offline":
+        dp = Indicator("DreamPi", "red", "Dreamcast Live lists this release's online service as offline")
+    elif c.community == "wip":
+        dp = Indicator("DreamPi", "amber", "Community server restoration is work in progress")
+    elif c.community == "live":
+        if c.dreampi == "Patch-required" and "DREAMPI" not in c.patches:
+            dp = Indicator("DreamPi", "amber", "Server reported online; DreamPi patch required, local patch not identified")
+        elif c.dreampi == "Patch-required":
+            dp = Indicator("DreamPi", "green", "Server reported online; required DreamPi patch is indicated by filename; image and connection not verified")
+        elif c.dreampi and c.dreampi != "Region check":
+            dp = Indicator("DreamPi", "green", "Server reported online and DreamPi setup documented; local test outstanding" +
+                           ("; optional patch/date workaround" if c.dreampi == "Patch-optional" else "") +
+                           ("; online extras only" if c.kind == "features" else ""))
+        else:
+            dp = Indicator("DreamPi", "amber", "Online service reported; precise DreamPi setup not confirmed" +
+                           ("; online extras only" if c.kind == "features" else ""))
+    else:
+        dp = Indicator("DreamPi", "amber", "Current community status or release region not confirmed")
+
+    if not active:
+        dc = Indicator("DCNet", "amber" if c.kind == "review" else "na", c.description)
+    elif c.dcnet in ("Listed", "Hosted"):
+        detail = "Dreamcast Live reports a DCNet-hosted server online for this release region" if c.dcnet == "Hosted" else "DCNet reference lists this title and region"
+        dc = Indicator("DCNet", "green", detail + "; exact image not tested")
+    elif c.dcnet:
+        dc = Indicator("DCNet", "amber", "DCNet reference: " + c.dcnet + "; exact image not tested")
+    else:
+        dc = Indicator("DCNet", "amber", "No release-specific DCNet / Flycast online evidence; not tested")
+    return (*base, patch, dp, dc)
+
+
 FILTERS = (("all", "All games"), ("candidate", "Online candidates"),
            ("multiplayer", "Online multiplayer"), ("features", "Online extras only"),
            ("bba", "BBA-capable"), ("modem", "Modem-capable"),
            ("dcnet", "DCNet candidates"), ("dreampi", "DreamPi candidates"),
-           ("patch-required", "DreamPi patch required"), ("patched", "Labelled patched editions"),
+           ("dreampi-ready", "DreamPi ready to try"), ("patch-required", "DreamPi patch required"),
+           ("patch-available", "DreamPi patched image available"), ("dreampi-patched", "DreamPi-labelled images"),
+           ("patched", "All labelled patched editions"),
            ("review", "Needs review"), ("na", "N/A"))
 
 
@@ -378,7 +489,13 @@ def matches_filter(capability: OnlineCapability, selected: str) -> bool:
     if selected == "dcnet":
         return bool(capability.dcnet) and not capability.dcnet.startswith("Review")
     if selected == "dreampi":
-        return bool(capability.dreampi) and capability.dreampi != "Region check"
+        return capability.community == "live" and bool(capability.dreampi) and capability.dreampi != "Region check"
+    if selected == "dreampi-ready":
+        return indicators(capability)[3].state == "green"
+    if selected == "patch-available":
+        return capability.patch_available in ("redirect", "optional")
+    if selected == "dreampi-patched":
+        return "DREAMPI" in capability.patches
     if selected == "patch-required":
         return capability.dreampi == "Patch-required"
     if selected == "candidate":
