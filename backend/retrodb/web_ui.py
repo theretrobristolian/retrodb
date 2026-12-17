@@ -69,6 +69,28 @@ th,td{padding:13px 12px;border-bottom:1px solid #27334a}tr:hover td{background:#
  .library-scroll td[data-column="region"]{text-align:center}
  .library-scroll td[data-column="ra"],.library-scroll th[data-column="ra"]{text-align:center}
 }
+/* Dreamcast has five columns rather than the standard four. Reserve space
+   for compact metadata columns and let the game title take the remainder. */
+.library-scroll.dreamcast-library th[data-column="title"]{width:auto}
+.library-scroll.dreamcast-library th[data-column="disc"]{width:5rem}
+.library-scroll.dreamcast-library th[data-column="region"]{width:7rem}
+.library-scroll.dreamcast-library th[data-column="ra"]{width:11rem}
+.library-scroll.dreamcast-library th[data-column="flycast"]{width:8rem}
+.library-scroll.dreamcast-library th:not([data-column="title"]),
+.library-scroll.dreamcast-library td:not([data-column="title"]):not([colspan]){text-align:center;vertical-align:middle;overflow-wrap:anywhere}
+.library-scroll.dreamcast-library .ra-soft{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3;text-align:center}
+.library-scroll.dreamcast-library .region-icon{white-space:normal}
+.library-scroll.dreamcast-library .flycast-status{font-size:12px;line-height:1.3}
+@media(max-width:760px){
+ .library-scroll.dreamcast-library th[data-column="disc"]{width:15%}
+ .library-scroll.dreamcast-library th[data-column="region"]{width:15%}
+ .library-scroll.dreamcast-library th[data-column="ra"]{width:21%}
+ .library-scroll.dreamcast-library th[data-column="flycast"]{width:19%}
+ .library-scroll.dreamcast-library .pill{padding:3px 5px;font-size:11px}
+ .library-scroll.dreamcast-library .ra-soft{padding:3px 4px;font-size:10px}
+ .library-scroll.dreamcast-library .region-icon{font-size:16px}
+ .library-scroll.dreamcast-library .flycast-status{font-size:11px}
+}
 .library-scroll [hidden]{display:none}
 .pill.serial{font-family:monospace;background:#263d61}
 .achievement{color:#f5ca65;font-weight:700}
@@ -918,7 +940,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
                         region_label = ", ".join(x[1] for x in regions) + " (XBE permitted regions; not release region)"
         if item_slug(item) == "playstation-vita":
             ra_cell = "N/A"
-        flycast_cell = '<td data-column="flycast"><span class="muted" title="Flycast online image eligibility has not been verified">Not tested</span></td>' if dreamcast_only else ''
+        flycast_cell = '<td data-column="flycast"><span class="muted flycast-status" title="Flycast online image eligibility has not been verified">Not tested</span></td>' if dreamcast_only else ''
         thumbnail = (f'<img src="/art/vita/{item.id}/icon" alt="" loading="lazy" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:8px" onerror="this.hidden=true">' if item_slug(item) == "playstation-vita" else "")
         rows.append(f"""<tr><td data-column="title"><a href="/game/{item.id}">{thumbnail}{escape(name(item, item_slug(item)))}</a></td>
 <td data-column="disc">{disc_cell}</td>
@@ -960,19 +982,21 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
 {'<label><input type="checkbox" data-toggle="flycast" checked> Flycast online</label>' if dreamcast_only else ''}
 </div>
 <div class="toolbar"><a class="pill" href="{escape(link(letter='',page=1),quote=True)}">All</a>{alphabet}</div>
-<div class="panel library-scroll"><table><thead><tr><th data-column="title">Game</th><th data-column="disc">{"Type" if sega32_only or dreamcast_only or gamecube_only or xbox_only else "Disc ID"}</th>
-<th data-column="region">Region</th>{'' if no_ra else '<th data-column="ra" title="RetroAchievements">RA</th>'}{'<th data-column="flycast">Flycast online</th>' if dreamcast_only else ''}</tr></thead>
-<tbody>{''.join(rows) or ('<tr><td colspan="3">No games match the current filters.</td></tr>' if no_ra else '<tr><td colspan="4">No games match the current filters.</td></tr>')}</tbody></table></div>
+<div class="panel library-scroll{' dreamcast-library' if dreamcast_only else ''}"><table><thead><tr><th data-column="title" scope="col">Game</th><th data-column="disc" scope="col">{"Type" if sega32_only or dreamcast_only or gamecube_only or xbox_only else "Disc ID"}</th>
+<th data-column="region" scope="col">Region</th>{'' if no_ra else '<th data-column="ra" scope="col" title="RetroAchievements">RA</th>'}{'<th data-column="flycast" scope="col">Flycast online</th>' if dreamcast_only else ''}</tr></thead>
+<tbody>{''.join(rows) or ('<tr><td data-empty-library colspan="' + str(3 if no_ra else 5 if dreamcast_only else 4) + '">No games match the current filters.</td></tr>')}</tbody></table></div>
 <p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'Dreamcast CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements; Flycast online is not yet tested.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
 <div class="toolbar">{prev_link}{next_link}</div>
 <script>
 (function() {{
  const toggles=[...document.querySelectorAll('[data-toggle]')];
- let stored={{}};try{{stored=JSON.parse(localStorage.getItem('retrodb-columns')||'{{}}')}}catch(e){{}}
+ let stored={{}};try{{stored=JSON.parse(localStorage.getItem('retrodb-columns')||'{{}}')||{{}}}}catch(e){{}}
  function show(){{
-  const settings={{}};
+  const settings={{...stored}};
   toggles.forEach(box=>{{const id=box.dataset.toggle;settings[id]=box.checked;
    document.querySelectorAll('[data-column="'+id+'"]').forEach(cell=>cell.hidden=!box.checked);}});
+  const empty=document.querySelector('[data-empty-library]');
+  if(empty)empty.colSpan=1+toggles.filter(box=>box.checked).length;
   try{{localStorage.setItem('retrodb-columns',JSON.stringify(settings))}}catch(e){{}}
  }}
  toggles.forEach(box=>{{if(Object.prototype.hasOwnProperty.call(stored,box.dataset.toggle))box.checked=!!stored[box.dataset.toggle];box.addEventListener('change',show);}});
