@@ -19,6 +19,7 @@ from retrodb.database import get_session
 from retrodb.models import LibraryItem, Platform
 from retrodb.console_profiles import PROFILES, HARDWARE_NAMES
 from retrodb.providers.gamedb import load as load_gamedb
+from retrodb.dreamcast_online import classify as dreamcast_online, matches_filter as dreamcast_online_matches, FILTERS as DREAMCAST_ONLINE_FILTERS, SOURCE as DREAMCAST_ONLINE_SOURCE
 
 router = APIRouter(include_in_schema=False)
 
@@ -80,7 +81,10 @@ th,td{padding:13px 12px;border-bottom:1px solid #27334a}tr:hover td{background:#
 .library-scroll.dreamcast-library td:not([data-column="title"]):not([colspan]){text-align:center;vertical-align:middle;overflow-wrap:anywhere}
 .library-scroll.dreamcast-library .ra-soft{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3;text-align:center}
 .library-scroll.dreamcast-library .region-icon{white-space:normal}
-.library-scroll.dreamcast-library .flycast-status{font-size:12px;line-height:1.3}
+.library-scroll.dreamcast-library .flycast-status{display:inline-block;font-size:12px;line-height:1.3}
+.library-scroll.dreamcast-library .flycast-status.candidate{color:#bdd8ff}
+.library-scroll.dreamcast-library .flycast-status.review{color:#e9c477}
+.library-scroll.dreamcast-library .flycast-connection{display:block;font-size:11px;color:#9daeca;margin-top:3px}
 @media(max-width:760px){
  .library-scroll.dreamcast-library th[data-column="disc"]{width:15%}
  .library-scroll.dreamcast-library th[data-column="region"]{width:15%}
@@ -775,7 +779,10 @@ def consoles(request: Request, db: Session = Depends(get_session),
 
 def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
            page_number: int, ra_filter: str = "all", sort_by: str = "title", order: str = "asc",
-           console_filter: str = "", generation: str = "", region: str = ""):
+           console_filter: str = "", generation: str = "", region: str = "", online_filter: str = "all"):
+    dreamcast_only = slug == "dreamcast"
+    if not dreamcast_only:
+        online_filter = "all"
     platform = None
     if slug:
         platform = db.scalar(select(Platform).where(Platform.slug == slug))
@@ -816,7 +823,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
         return platform.slug if platform else platform_names.get(item.platform_id)
     # GameDB cache lookup is local and deterministic. Resolve before paging so
     # alphabet filtering and sorting use exactly the title displayed to users.
-    if sort_by == "title" or letter or q or ra_filter in ("yes", "other", "unmatched", "review"):
+    if sort_by == "title" or letter or q or online_filter != "all" or ra_filter in ("yes", "other", "unmatched", "review"):
         candidate_items = db.scalars(stmt.order_by(LibraryItem.id.asc())).all()
         if q:
             term = q.casefold()
@@ -824,6 +831,9 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
                                or term in i.filename.casefold() or term in disc_id(i).casefold()]
         if letter:
             candidate_items = [i for i in candidate_items if name(i, item_slug(i)).casefold().startswith(letter.casefold())]
+        if online_filter != "all":
+            candidate_items = [i for i in candidate_items if dreamcast_online_matches(
+                dreamcast_online(i.filename, i.ra_game_title or ""), online_filter)]
         matched_filter = lambda i: ra_supported(i, item_slug(i))
         if ra_filter == "yes":
             candidate_items = [i for i in candidate_items if matched_filter(i)]
@@ -859,6 +869,8 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     from urllib.parse import urlencode
     def link(**changes):
         args = dict(q=q,letter=letter,ra=ra_filter,sort=sort_by,order=order,page=page_number,console=console_filter,generation=generation,region=region)
+        if dreamcast_only:
+            args["online"] = online_filter
         args.update(changes)
         return base + "?" + urlencode(args)
     alphabet = ' '.join(f'<a class="pill" href="{escape(link(letter=c,page=1), quote=True)}">{c}</a>' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
@@ -866,7 +878,6 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     ps3_only = slug == "playstation-3"
     no_ra = ps3_only or xbox_only or slug in ("atomiswave","model2","model3","playstation-vita")
     sega32_only = slug == "sega-32x"
-    dreamcast_only = slug == "dreamcast"
     gamecube_only = slug == "gamecube"
     rows = []
     for item in items:
@@ -940,7 +951,14 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
                         region_label = ", ".join(x[1] for x in regions) + " (XBE permitted regions; not release region)"
         if item_slug(item) == "playstation-vita":
             ra_cell = "N/A"
-        flycast_cell = '<td data-column="flycast"><span class="muted flycast-status" title="Flycast online image eligibility has not been verified">Not tested</span></td>' if dreamcast_only else ''
+        flycast_cell = ""
+        if dreamcast_only:
+            capability = dreamcast_online(item.filename, item.ra_game_title or "")
+            state_class = "candidate" if capability.connection else "review" if capability.kind == "review" else "muted"
+            connection = f'<span class="flycast-connection">{escape(capability.connection)}</span>' if capability.connection else ""
+            flycast_cell = (f'<td data-column="flycast"><span class="flycast-status {state_class}" '
+                            f'title="{escape(capability.description, quote=True)}">{escape(capability.label)}'
+                            f'{connection}</span></td>')
         thumbnail = (f'<img src="/art/vita/{item.id}/icon" alt="" loading="lazy" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:8px" onerror="this.hidden=true">' if item_slug(item) == "playstation-vita" else "")
         rows.append(f"""<tr><td data-column="title"><a href="/game/{item.id}">{thumbnail}{escape(name(item, item_slug(item)))}</a></td>
 <td data-column="disc">{disc_cell}</td>
@@ -960,6 +978,9 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
     region_options = '<option value="">All regions</option>' + "".join(
         f'<option value="{code}"{" selected" if region == code else ""}>{label}</option>'
         for code, label in (("usa", "USA"), ("europe", "Europe / PAL"), ("japan", "Japan")))
+    online_options = "".join(
+        f'<option value="{code}"{" selected" if online_filter == code else ""}>{label}</option>'
+        for code, label in DREAMCAST_ONLINE_FILTERS)
     return page(heading, f"""<div class="crumb"><a href="/">Dashboard</a> / {heading}</div>
 <h1>{heading}</h1><p class="muted">{count:,} indexed game entries · Up to 100 per page</p>
 <form class="toolbar" action="{base}">
@@ -968,6 +989,7 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
 {f'<label class="label">Console <select name="console">{console_options}</select></label>' if not slug else ''}
 <label class="label">Generation <select name="generation">{generation_options}</select></label>
 <label class="label">Region <select name="region">{region_options}</select></label>
+{f'<label class="label">Online <select name="online">{online_options}</select></label>' if dreamcast_only else ''}
 {'' if no_ra else '<label class="label">RA <select name="ra">' + ''.join('<option value="' + k + '"' + (' selected' if ra_filter == k else '') + '>' + v + '</option>' for k,v in (("all","All"),("yes","Verified"),("other","Other / unknown"),("unmatched","Unmatched hashes"),("review","Needs review"))) + '</select></label>'}
 <label class="label">Sort <select name="sort">
 <option value="title" {'selected' if sort_by=='title' else ''}>Game name</option>
@@ -985,7 +1007,8 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
 <div class="panel library-scroll{' dreamcast-library' if dreamcast_only else ''}"><table><thead><tr><th data-column="title" scope="col">Game</th><th data-column="disc" scope="col">{"Type" if sega32_only or dreamcast_only or gamecube_only or xbox_only else "Disc ID"}</th>
 <th data-column="region" scope="col">Region</th>{'' if no_ra else '<th data-column="ra" scope="col" title="RetroAchievements">RA</th>'}{'<th data-column="flycast" scope="col">Flycast online</th>' if dreamcast_only else ''}</tr></thead>
 <tbody>{''.join(rows) or ('<tr><td data-empty-library colspan="' + str(3 if no_ra else 5 if dreamcast_only else 4) + '">No games match the current filters.</td></tr>')}</tbody></table></div>
-<p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'Dreamcast CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements; Flycast online is not yet tested.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
+<p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements. Online candidates reflect historic release features, not successful Flycast tests. N/A means no documented online mode; Review means title or region needs checking.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
+{f'<p class="muted meta-source">Historical network reference: <a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live ↗</a></p>' if dreamcast_only else ''}
 <div class="toolbar">{prev_link}{next_link}</div>
 <script>
 (function() {{
@@ -1132,9 +1155,10 @@ def console_games(slug: str, request: Request, db: Session = Depends(get_session
                   sort: str = Query("title", pattern="^(title|disc|id|ra)$"),
                   order: str = Query("asc", pattern="^(asc|desc)$"),
                   generation: str = Query("", pattern=r"^([0-9]{1,2})?$"),
-                  region: str = Query("", pattern="^(|usa|europe|japan)$")):
+                  region: str = Query("", pattern="^(|usa|europe|japan)$"),
+                  online: str = Query("all", pattern="^(all|candidate|multiplayer|features|bba|modem|review|na)$")):
     return browse(request, db, slug, q, letter.upper(), page_number, ra, sort, order,
-                  "", generation, region)
+                  "", generation, region, online)
 
 PS2_SERIAL = re.compile(r"(SLUS|SLES|SCES|SCUS|SLPS|SLPM|SCAJ|SCPS|SLKA|SCKA|SCED|SCZS)[_. -]*([0-9]{3})[. -]*([0-9]{2})", re.I)
 DATA_DIR = Path("/var/cache/retrodb/web")
@@ -1383,6 +1407,13 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                         f'{detail("Audit details", item.ra_hash_error) if platform and platform.slug in ("sega-32x", "sg1000", "gamegear", "master-system", "gameboy", "gameboycolor", "gameboyadvance", "wii", "megacd", "saturn", "dreamcast", "gamecube", "xbox", "atomiswave", "model2", "model3") else ""}'
                         f'<details class="technical-details"><summary>File and collection details</summary>{technical}</details></section>')
     online_section = (f'<section class="card"><h2>Online compatibility</h2>{online_panel}</section>' if online else "")
+    if slug == "dreamcast":
+        capability = dreamcast_online(item.filename, item.ra_game_title or "")
+        online_section = (
+            '<section class="card"><h2>Online compatibility</h2>'
+            f'{detail("Historical online", capability.description)}'
+            f'{detail("Flycast", "Not tested" if capability.connection else capability.label)}'
+            f'<p class="muted"><a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live reference ↗</a></p></section>')
     ra_link = (f'<a href="https://retroachievements.org/game/{int(item.ra_game_id)}"'
                ' target="_blank" rel="noopener noreferrer">View achievements on RetroAchievements ↗</a>'
                if item.ra_game_id else "")
