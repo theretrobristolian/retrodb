@@ -4,6 +4,25 @@ Generate a metadata-only, community-shareable JSON register from trusted local a
 The importer never downloads images, renames ROMs, or writes to the NAS. This is
 separate from normal Dreamcast/RetroAchievements audits.
 
+## Prerequisites
+
+On Debian 13 (Trixie), install the MAME command-line media tools:
+
+```sh
+sudo apt update
+sudo apt install -y mame-tools
+command -v chdman
+```
+
+The expected executable is `/usr/bin/chdman`. This package is required for
+generating CHD reference hashes, but not for ZIP, CDI or GDI checksums.
+No RetroDB redeployment is required after installing it. If an earlier
+reference scan reported `chdman_unavailable`, rerun the reference command
+once after installing the package. CHD reference generation is a one-off
+operation, not part of the ordinary library audit.
+
+## Generate the register
+
 On a deployed RetroDB server, place the original ZIP archives directly in
 `roms/downloads/dcpatched` on RetroNAS and run:
 
@@ -36,6 +55,15 @@ test. Unknown archives are fingerprinted but not attributed to Dreamcast Live.
 The importer does not yet apply these hashes to library rows.
 
 ## Sharing the register
+
+To retrieve the JSON from another computer with SSH access, run on that computer:
+
+```sh
+scp david@retrodb.it.gattaca.house:~/retrodb-exports/dreamcast-live-reference.json ~/Downloads/
+```
+
+Substitute your own SSH username and hostname if different. Only the JSON
+metadata is transferred; no ROM images or ZIP archives are copied.
 
 Review the JSON first, including unknown archives, member names, missing entries,
 errors and CHD conversion warnings. Confirm the archives were obtained from the
