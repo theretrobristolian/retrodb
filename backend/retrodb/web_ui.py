@@ -19,7 +19,11 @@ from retrodb.database import get_session
 from retrodb.models import LibraryItem, Platform
 from retrodb.console_profiles import PROFILES, HARDWARE_NAMES
 from retrodb.providers.gamedb import load as load_gamedb
-from retrodb.dreamcast_online import classify as dreamcast_online, matches_filter as dreamcast_online_matches, FILTERS as DREAMCAST_ONLINE_FILTERS, SOURCE as DREAMCAST_ONLINE_SOURCE
+from retrodb.dreamcast_online import (
+    classify as dreamcast_online, matches_filter as dreamcast_online_matches,
+    display_name as dreamcast_display_name, FILTERS as DREAMCAST_ONLINE_FILTERS,
+    SOURCE as DREAMCAST_ONLINE_SOURCE, DCNET_SOURCE, DREAMPI_SOURCE,
+)
 
 router = APIRouter(include_in_schema=False)
 
@@ -76,7 +80,7 @@ th,td{padding:13px 12px;border-bottom:1px solid #27334a}tr:hover td{background:#
 .library-scroll.dreamcast-library th[data-column="disc"]{width:5rem}
 .library-scroll.dreamcast-library th[data-column="region"]{width:7rem}
 .library-scroll.dreamcast-library th[data-column="ra"]{width:11rem}
-.library-scroll.dreamcast-library th[data-column="flycast"]{width:8rem}
+.library-scroll.dreamcast-library th[data-column="flycast"]{width:11rem}
 .library-scroll.dreamcast-library th:not([data-column="title"]),
 .library-scroll.dreamcast-library td:not([data-column="title"]):not([colspan]){text-align:center;vertical-align:middle;overflow-wrap:anywhere}
 .library-scroll.dreamcast-library .ra-soft{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3;text-align:center}
@@ -488,6 +492,8 @@ def name(item: LibraryItem, slug: str | None = None) -> str:
     filename = PurePosixPath(item.filename).stem
     title = (filename if slug == "playstation-3" else
              ((item.ra_game_title or "").strip() or gamedb_title(item, slug) or filename))
+    if slug == "dreamcast":
+        return dreamcast_display_name(item.filename, title)
     if slug == "playstation" and disc_id(item) == "SLES-03120":
         title = "3, 2, 1, Smurf! My First Racing Game"
     title = re.sub(r"^(?:OLD_|NEW_)", "", title, flags=re.I)
@@ -528,7 +534,7 @@ def name(item: LibraryItem, slug: str | None = None) -> str:
             title += f" (Disc {disc})"
     if slug == "megacd":
         title = megacd_display_alias(title, filename)
-    if slug in ("dreamcast", "gamecube"):
+    if slug == "gamecube":
         title = re.sub(r"\\s*\\((?:USA|Europe|Japan|World|Asia|Australia|Brazil)(?:,\\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil))*\\)", "", title, flags=re.I)
         for qualifier in re.findall(r"\\((?:Disc[^)]*|Rev[^)]*|v\\d[^)]*|Version[^)]*|Alt[^)]*)\\)", filename, re.I):
             if qualifier.casefold() not in title.casefold():
@@ -956,6 +962,13 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
             capability = dreamcast_online(item.filename, item.ra_game_title or "")
             state_class = "candidate" if capability.connection else "review" if capability.kind == "review" else "muted"
             connection = f'<span class="flycast-connection">{escape(capability.connection)}</span>' if capability.connection else ""
+            if capability.dcnet:
+                connection += f'<span class="flycast-connection" title="DCNet reference; local image and exact revision untested">DCNet: {escape(capability.dcnet)}</span>'
+            if capability.dreampi in ("Patch-required", "Patch-optional"):
+                note = "labelled patch" if "DREAMPI" in capability.patches else capability.dreampi.replace("-", " ").lower()
+                connection += f'<span class="flycast-connection">DreamPi: {escape(note)}</span>'
+            if capability.patches:
+                connection += '<span class="flycast-connection" title="Patch identified from filename only; contents not verified">Patch label only</span>'
             flycast_cell = (f'<td data-column="flycast"><span class="flycast-status {state_class}" '
                             f'title="{escape(capability.description, quote=True)}">{escape(capability.label)}'
                             f'{connection}</span></td>')
@@ -1007,8 +1020,8 @@ def browse(request: Request, db: Session, slug: str | None, q: str, letter: str,
 <div class="panel library-scroll{' dreamcast-library' if dreamcast_only else ''}"><table><thead><tr><th data-column="title" scope="col">Game</th><th data-column="disc" scope="col">{"Type" if sega32_only or dreamcast_only or gamecube_only or xbox_only else "Disc ID"}</th>
 <th data-column="region" scope="col">Region</th>{'' if no_ra else '<th data-column="ra" scope="col" title="RetroAchievements">RA</th>'}{'<th data-column="flycast" scope="col">Flycast online</th>' if dreamcast_only else ''}</tr></thead>
 <tbody>{''.join(rows) or ('<tr><td data-empty-library colspan="' + str(3 if no_ra else 5 if dreamcast_only else 4) + '">No games match the current filters.</td></tr>')}</tbody></table></div>
-<p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements. Online candidates reflect historic release features, not successful Flycast tests. N/A means no documented online mode; Review means title or region needs checking.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
-{f'<p class="muted meta-source">Historical network reference: <a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live ↗</a></p>' if dreamcast_only else ''}
+<p class="muted">{'Xbox retail regions use exact XBE checksum matches when available; other labels are filename or permitted-region hints.' if xbox_only else 'PS3 regions are estimated from disc prefixes; no RetroAchievements data is shown for PS3.' if ps3_only else '32X regions and release types are inferred from filenames; gold 🏆 requires a verified ROM hash and an achievement set. Other statuses explain themselves on hover.' if sega32_only else 'Mega CD regions are inferred from release filenames. Gold trophies require an exact hash and an achievement set; soft passes indicate a verified local alternative.' if slug == 'megacd' else 'CHD and GDI are separate images. Gold trophies require verified RA hashes and achievements. Online candidates reflect historical release features. DCNet listings and DreamPi patch requirements are reference hints, not successful Flycast tests. N/A means no documented online mode; Review means title or region needs checking.' if dreamcast_only else 'GameCube disc IDs come from ISO headers. Gold trophies require an exact RA hash and an available achievement set. No set is a registered hash, not an incompatible dump.' if gamecube_only else 'Region flags are inferred from recognised disc prefixes; unknown prefixes show 🌐. Gold 🏆 indicates a verified RA disc hash and RA game ID.'}</p>
+{f'<p class="muted meta-source">Network references: <a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live</a> · <a href="{DCNET_SOURCE}" target="_blank" rel="noopener noreferrer">DCNet</a> · <a href="{DREAMPI_SOURCE}" target="_blank" rel="noopener noreferrer">DreamPi guide</a></p>' if dreamcast_only else ''}
 <div class="toolbar">{prev_link}{next_link}</div>
 <script>
 (function() {{
@@ -1156,7 +1169,7 @@ def console_games(slug: str, request: Request, db: Session = Depends(get_session
                   order: str = Query("asc", pattern="^(asc|desc)$"),
                   generation: str = Query("", pattern=r"^([0-9]{1,2})?$"),
                   region: str = Query("", pattern="^(|usa|europe|japan)$"),
-                  online: str = Query("all", pattern="^(all|candidate|multiplayer|features|bba|modem|review|na)$")):
+                  online: str = Query("all", pattern="^(all|candidate|multiplayer|features|bba|modem|dcnet|dreampi|patch-required|patched|review|na)$")):
     return browse(request, db, slug, q, letter.upper(), page_number, ra, sort, order,
                   "", generation, region, online)
 
@@ -1413,7 +1426,12 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
             '<section class="card"><h2>Online compatibility</h2>'
             f'{detail("Historical online", capability.description)}'
             f'{detail("Flycast", "Not tested" if capability.connection else capability.label)}'
-            f'<p class="muted"><a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live reference ↗</a></p></section>')
+            f'{detail("DCNet", capability.dcnet or "Not listed / unknown")}'
+            f'{detail("DreamPi", capability.dreampi.replace("-", " ") or "Not listed / unknown")}'
+            f'{detail("Image patch label", ", ".join(capability.patches) + " (filename only; not verified)" if capability.patches else "No explicit network patch label; contents unknown")}'
+            f'<p class="muted"><a href="{DREAMCAST_ONLINE_SOURCE}" target="_blank" rel="noopener noreferrer">Dreamcast Live</a> · '
+            f'<a href="{DCNET_SOURCE}" target="_blank" rel="noopener noreferrer">DCNet reference</a> · '
+            f'<a href="{DREAMPI_SOURCE}" target="_blank" rel="noopener noreferrer">DreamPi guide</a></p></section>')
     ra_link = (f'<a href="https://retroachievements.org/game/{int(item.ra_game_id)}"'
                ' target="_blank" rel="noopener noreferrer">View achievements on RetroAchievements ↗</a>'
                if item.ra_game_id else "")

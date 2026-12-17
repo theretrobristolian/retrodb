@@ -6,7 +6,7 @@ from pathlib import Path
 
 HASH = re.compile(r"\b[0-9a-fA-F]{32}\b")
 CACHE = Path("/var/cache/retrodb/providers/retroachievements")
-SPECIAL = re.compile(r"\b(?:patch|patched|hack|translation|translated|prototype|beta|demo|homebrew|unlicensed|trainer|modified)\b|\[(?:b|h|t|f|o)[^\]]*\]", re.I)
+SPECIAL = re.compile(r"\b(?:patch|patched|dc[ -]?net|dream[ -]?pi|flycast|hack|translation|translated|prototype|beta|demo|homebrew|unlicensed|trainer|modified)\b|\[(?:b|h|t|f|o)[^\]]*\]", re.I)
 REGION = re.compile(r"\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom)(?:,\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom))*\)", re.I)
 
 class ReleaseNames:

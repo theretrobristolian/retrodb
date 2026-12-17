@@ -6,11 +6,21 @@ Additional feature-only references: https://en.wikipedia.org/wiki/List_of_Dreamc
 No network requests, ROM reads or hash changes are performed at runtime.
 N/A means no documented functionality in this reference, not a proven negative.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 import unicodedata
 
 SOURCE = "https://dreamcastlive.net/games/"
+DCNET_SOURCE = "https://github.com/TheArcadeStriker/flycast-wiki/wiki/DCNet"
+DREAMPI_SOURCE = "https://dreamcastlive.net/connection-guide/"
+
+# These are explicit labels supplied by the collector, not binary verification.
+# Keep DCNet and DreamPi separate; generic "Patched" proves neither.
+_PATCH = re.compile(r"[\[(]\s*(?:(?:patched?\s+(?:for\s+)?)?(DC[ -]?NET|DREAM[ -]?PI|FLYCAST)(?:\s+(?:online\s+)?patch(?:ed)?)?)\s*[\])]", re.I)
+def patch_tags(filename: str) -> tuple[str, ...]:
+    tags = {re.sub(r"[ -]", "", match[1]).upper() for match in _PATCH.finditer(filename)}
+    return tuple(tag for tag in ("DCNET", "DREAMPI", "FLYCAST") if tag in tags)
+
 # J = Japan, U = USA, E = Europe/PAL. M = modem, B = broadband adapter.
 # Exact aliases separated by |; do not collapse distinct online editions.
 # Competitive asynchronous modes and DLC/leaderboards are features, not
@@ -49,16 +59,16 @@ multiplayer J M Kitaihei Gold|Kitahei Gold
 multiplayer J M Marvel vs Capcom 2|Marvel vs Capcom 2 New Age of Heroes
 multiplayer U M Maximum Pool
 multiplayer J M Mobile Suit Gundam Federation vs Zeon DX|Kidou Senshi Gundam Renpou vs Zeon & DX
-multiplayer E M Monaco Grand Prix Online|Racing Simulation 2 Monaco Grand Prix Online|Racing Simulation 2 Online Monaco Grand Prix
+multiplayer E M Monaco Grand Prix Online|Racing Simulation 2 Monaco Grand Prix Online|Racing Simulation 2 Online Monaco Grand Prix|Monaco Racing Simulation 2
 multiplayer U M NBA 2K1
 multiplayer U M NBA 2K2
-multiplayer U M NCAA 2K2|NCAA College Football 2K2 Road to the Rose Bowl
+multiplayer U M NCAA 2K2|NCAA College Football 2K2|NCAA College Football 2K2 Road to the Rose Bowl
 multiplayer J M Net de Para Nekosogi Paradise
 multiplayer J M Netto de Tennis|Net de Tennis
 multiplayer J M Nettou Golf
 multiplayer U M NFL 2K1
 multiplayer U M NFL 2K2
-multiplayer U M The Next Tetris Online Edition|Next Tetris Online Edition|Next Tetris The Online Edition
+multiplayer U M The Next Tetris Online Edition|Next Tetris Online Edition|Next Tetris The Online Edition|The Next Tetris On-Line Edition
 multiplayer J M Nippon Pro Mahjong Renmei Dankurai Nintei Heisei Mahjong Shou|Heisei Mahjong Shou|Nippon Pro Mahjong
 multiplayer J M Net Versus Chess
 multiplayer J M Net Versus Hanafuda
@@ -69,7 +79,7 @@ multiplayer J M Net Versus Reversi
 multiplayer J M Net Versus Shogi
 multiplayer U M Ooga Booga
 multiplayer JU MB Outtrigger
-multiplayer U M PBA Tour Bowling 2001
+multiplayer U M PBA Tour Bowling 2001|PBA Bowling 2001
 multiplayer JUE MB Phantasy Star Online|Phantasy Star Online Ver 1|Phantasy Star Online Ver 2|Phantasy Star Online Version 2|Phantasy Star Online v2
 multiplayer E M Planet Ring
 multiplayer UE MB POD Speedzone|POD 2|POD 2 Multiplayer Online
@@ -153,6 +163,9 @@ class OnlineCapability:
     kind: str
     connection: str = ""
     reason: str = ""
+    dcnet: str = ""
+    dreampi: str = ""
+    patches: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -183,7 +196,7 @@ _INDEX = _build_index()
 _REGION = {"usa": "U", "us": "U", "north america": "U", "u": "U",
            "japan": "J", "jp": "J", "j": "J",
            "europe": "E", "pal": "E", "e": "E", "australia": "E",
-           "world": "JUE"}
+           "world": "JUE", "ntsc-u": "U", "ntsc-j": "J", "ntsc-u/c": "U"}
 # Keep edition qualifiers (e.g. For Matching Service, Online Edition) intact.
 _SUFFIX = re.compile(
     r"\s*\((?:disc\s*\d+(?:\s*of\s*\d+)?|rev\s*[\w.]+|v(?:er(?:sion)?\.?\s*)?\s*\d+\.\d+|"
@@ -193,6 +206,7 @@ _SUFFIX = re.compile(
 
 def _release(filename: str):
     stem = re.sub(r"\.(?:chd|gdi|cdi|cue|iso|zip)$", "", filename, flags=re.I)
+    stem = _PATCH.sub(" ", stem)
     regions = set()
     def region_group(match):
         parts = [part.strip().casefold() for part in match[1].split(",")]
@@ -215,7 +229,7 @@ def _release(filename: str):
     return _key(stem), regions
 
 
-def classify(filename: str, alternative_title: str = "") -> OnlineCapability:
+def _classify(filename: str, alternative_title: str = "") -> OnlineCapability:
     """Match the release filename, never a shared RA title as proof of an edition."""
     key, regions = _release(filename)
     records = _INDEX.get(key, [])
@@ -233,18 +247,140 @@ def classify(filename: str, alternative_title: str = "") -> OnlineCapability:
         return OnlineCapability("na", reason="Online mode not documented for this release region.")
     kind, _, connection = matches[0]
     label = {"M": "Modem", "B": "BBA", "MB": "Modem / BBA"}[connection]
-    return OnlineCapability(kind, label)
+    # Service support is a reference hint, not a local connectivity test.
+    dcnet = _service_match(_DCNET, key, regions)
+    if kind == "features" and not dcnet.startswith("External") and key not in (_key("F355 Challenge"), _key("F355 Challenge Passione Rossa")):
+        dcnet = ""
+    dreampi = _service_match(_DREAMPI, key, regions)
+    return OnlineCapability(kind, label, dcnet=dcnet, dreampi=dreampi, patches=patch_tags(filename))
+
+
+# DCNet wiki (maintainer-edited March 2025), Flycast release notes and
+# Dreamcast Live. For multi-region titles the listed service does not establish
+# every region/revision. Report unconfirmed regions as a region check.
+# Format: status, regions supported by the reference (or ? = unspecified),
+# aliases. Single-region entries use the historic release region as a hint.
+_DCNET_DATA = """
+Listed U 4x4 Evolution|4x4 Evo
+Listed ? ChuChu Rocket|Chu Chu Rocket
+Listed J Dee Dee Planet
+Listed U Internet Game Pack
+Listed E Monaco Grand Prix Online|Racing Simulation 2 Monaco Grand Prix Online|Racing Simulation 2 Online Monaco Grand Prix|Monaco Racing Simulation 2
+Listed U NBA 2K1|NBA 2K2|NFL 2K1|NFL 2K2|NCAA 2K2|NCAA College Football 2K2|NCAA College Football 2K2 Road to the Rose Bowl|Ooga Booga|World Series Baseball 2K2
+Listed U PBA Tour Bowling 2001|PBA Bowling 2001
+Listed E Planet Ring|Toy Racer
+Listed ? POD Speedzone|POD 2|POD 2 Multiplayer Online|Starlancer|Star Lancer|Worms World Party
+Beta ? Daytona USA|Daytona USA 2001
+Beta J Sega Tetris|Golf Shiyouyo 2 The New Challenge|Golf Shiyouyo 2 Aratanaru Chousen|Aero Dancing i|Aero Dancing iSD|Aero Dancing i Jikai Saku Made Matemasen|Hundred Swords
+Alpha ? Speed Devils Online|Speed Devils Online Racing
+External ? F355 Challenge|F355 Challenge Passione Rossa|Phantasy Star Online|Phantasy Star Online Ver 1|Phantasy Star Online Ver 2|Phantasy Star Online Version 2|Phantasy Star Online v2|Quake III Arena|Quake 3 Arena
+Review J Mobile Suit Gundam Federation vs Zeon DX|Kidou Senshi Gundam Renpou vs Zeon & DX
+Beta U Propeller Arena|Propeller Arena Aviation Battle Championship
+Beta ? Outtrigger
+Listed U Bomberman Online
+"""
+# DreamPi community connection guide describes these as separate disc patches,
+# not requirements for DCNet. Sega Tetris and Golf have a date workaround.
+_DREAMPI_DATA = """
+Patch-required J Aero Dancing FSD|Aero Dancing F Todoroki Tsubasa no Hatsu Hikou|Aero Dancing i|Aero Dancing iSD|Aero Dancing i Jikai Saku Made Matemasen|Hundred Swords|Rune Jade|Dee Dee Planet
+Patch-required U Internet Game Pack
+Patch-required J Daytona USA|Daytona USA 2001
+Setup U Daytona USA|Daytona USA 2001
+Patch-optional J Sega Tetris|Golf Shiyouyo 2 The New Challenge|Golf Shiyouyo 2 Aratanaru Chousen
+Setup-listed U 4x4 Evolution|4x4 Evo|Alien Front Online|Bomberman Online|Maximum Pool|NBA 2K1|NBA 2K2|NFL 2K1|NFL 2K2|NCAA 2K2|NCAA College Football 2K2|NCAA College Football 2K2 Road to the Rose Bowl|Ooga Booga|PBA Tour Bowling 2001|PBA Bowling 2001|World Series Baseball 2K2|Propeller Arena|Propeller Arena Aviation Battle Championship
+Original-listed E Planet Ring|Toy Racer|Monaco Grand Prix Online|Racing Simulation 2 Monaco Grand Prix Online|Racing Simulation 2 Online Monaco Grand Prix|Monaco Racing Simulation 2
+Original-listed JUE ChuChu Rocket|Chu Chu Rocket|F355 Challenge|F355 Challenge Passione Rossa|Phantasy Star Online|Phantasy Star Online Ver 1|Phantasy Star Online Ver 2|Phantasy Star Online Version 2|Phantasy Star Online v2
+Original-listed UE Quake III Arena|Quake 3 Arena|POD Speedzone|POD 2|POD 2 Multiplayer Online|Starlancer|Star Lancer|Worms World Party|Speed Devils Online|Speed Devils Online Racing
+Original-listed JU Outtrigger
+Original-listed J Culdcept II|Culdcept Second|Culdcept 2|Power Smash Tennis|Power Smash Sega Professional Tennis|Power Smash|Virtua Tennis|Mobile Suit Gundam Federation vs Zeon DX|Kidou Senshi Gundam Renpou vs Zeon & DX|Sega Rally 2|Sega Rally 2 Sega Rally Championship|Sega Rally Championship 2|Pro Yakyuu Team de Asobou Net|Pro Yakyu Team de Asobou Net
+"""
+def _service_index(data):
+    result = {}
+    for line in data.strip().splitlines():
+        status, region, aliases = line.split(" ", 2)
+        for alias in aliases.split("|"):
+            entries = result.setdefault(_key(alias), [])
+            if (status, region) not in entries:
+                entries.append((status, region))
+    return result
+
+
+_DCNET = _service_index(_DCNET_DATA)
+_DREAMPI = _service_index(_DREAMPI_DATA)
+
+
+def _service_match(index, key, regions):
+    records = index.get(key, [])
+    for status, supported in records:
+        if supported != "?" and regions <= set(supported):
+            return status
+    if records:
+        if index is _DCNET and len(records) == 1 and records[0][1] == "?":
+            return records[0][0] + " · region check"
+        return "Region check"
+    return ""
+
+
+def classify(filename: str, alternative_title: str = "") -> OnlineCapability:
+    return replace(_classify(filename, alternative_title), patches=patch_tags(filename))
+
+
+# Only collapse known equivalent names. Do not use the first alias of every
+# row: some rows cover different editions (e.g. PSO v1 and v2).
+_DISPLAY_ALIASES = {
+    "4x4evo": "4x4 Evolution", "4x4evolution": "4x4 Evolution",
+    "daytonausa": "Daytona USA", "daytonausa2001": "Daytona USA",
+    "chuchurocket": "ChuChu Rocket!",
+}
+_DISPLAY_REGIONS = set(_REGION) | {"asia", "brazil", "france", "germany", "spain", "italy", "korea", "united kingdom", "region unknown"}
+_DISPLAY_QUALIFIER = re.compile(r"\((?:Disc\s+\d+[^)]*|Rev[^)]*|v\d[^)]*|Version[^)]*|Alt[^)]*)\)", re.I)
+
+
+def display_name(filename: str, title: str = "") -> str:
+    """Clean presentation only; preserve local edition identifiers and patch labels."""
+    stem = re.sub(r"\.(?:chd|gdi|cdi|cue|iso|zip)$", "", filename, flags=re.I)
+    def clean(value):
+        value = _PATCH.sub(" ", value)
+        value = re.sub(r"\(([^()]*)\)", lambda match: " " if
+                       all(part.strip().casefold() in _DISPLAY_REGIONS for part in match[1].split(","))
+                       else match[0], value)
+        return re.sub(r"\s+", " ", value.replace("_", " ")).strip(" -._")
+    local = clean(stem)
+    shown = clean(title) or local
+    key, _ = _release(filename)
+    # Alias is based on filename, not an ambiguous shared RA title.
+    if key in _DISPLAY_ALIASES:
+        shown = _DISPLAY_ALIASES[key]
+    for qualifier in _DISPLAY_QUALIFIER.findall(stem):
+        if qualifier.casefold() not in shown.casefold():
+            shown += " " + qualifier
+    # Unverified collector-labelled editions retain their full local name rather
+    # than being silently replaced with an original title by RA.
+    tags = patch_tags(filename)
+    if (tags or re.search(r"\b(?:patch(?:ed)?|hack|translation|translated|prototype|beta|demo|homebrew|modified)\b", stem, re.I)) and key not in _DISPLAY_ALIASES:
+        shown = local
+    return shown + "".join(f" ({tag})" for tag in tags)
 
 
 FILTERS = (("all", "All games"), ("candidate", "Online candidates"),
            ("multiplayer", "Online multiplayer"), ("features", "Online extras only"),
            ("bba", "BBA-capable"), ("modem", "Modem-capable"),
+           ("dcnet", "DCNet candidates"), ("dreampi", "DreamPi candidates"),
+           ("patch-required", "DreamPi patch required"), ("patched", "Labelled patched editions"),
            ("review", "Needs review"), ("na", "N/A"))
 
 
 def matches_filter(capability: OnlineCapability, selected: str) -> bool:
     if selected == "all":
         return True
+    if selected == "patched":
+        return bool(capability.patches)
+    if selected == "dcnet":
+        return bool(capability.dcnet) and not capability.dcnet.startswith("Review")
+    if selected == "dreampi":
+        return bool(capability.dreampi) and capability.dreampi != "Region check"
+    if selected == "patch-required":
+        return capability.dreampi == "Patch-required"
     if selected == "candidate":
         return capability.kind in ("multiplayer", "features")
     if selected in ("bba", "modem"):

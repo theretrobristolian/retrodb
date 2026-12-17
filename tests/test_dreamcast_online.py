@@ -1,7 +1,7 @@
 """Regression fixtures for historical Dreamcast networking hints."""
 import unittest
 
-from retrodb.dreamcast_online import classify, matches_filter
+from retrodb.dreamcast_online import classify, matches_filter, display_name, patch_tags
 
 
 class DreamcastOnlineTests(unittest.TestCase):
@@ -37,6 +37,41 @@ class DreamcastOnlineTests(unittest.TestCase):
                 self.assertTrue(matches_filter(result, "all"))
                 self.assertEqual(result.label == "N/A", kind == "na")
 
+
+    def test_display_names_and_patch_labels(self):
+        self.assertEqual(display_name("4X4 EVO (USA).gdi", "4X4 EVO (USA)"), "4x4 Evolution")
+        self.assertEqual(display_name("4x4 Evolution (USA).chd"), "4x4 Evolution")
+        self.assertEqual(display_name("Daytona USA (USA).chd", "Daytona USA (USA)"), "Daytona USA")
+        self.assertEqual(display_name("ChuChu Rocket! (Japan).gdi", "ChuChu Rocket"), "ChuChu Rocket!")
+        self.assertEqual(display_name("Sonic Adventure (Disc 1) (USA) (Rev A).gdi", "Sonic Adventure"),
+                         "Sonic Adventure (Disc 1) (Rev A)")
+        self.assertEqual(display_name("Sega Tetris (Japan) [DCNet Patch].chd", "Sega Tetris"), "Sega Tetris (DCNET)")
+        self.assertEqual(display_name("Sega Tetris (Japan) (Patched for DreamPi).chd", "Sega Tetris"), "Sega Tetris (DREAMPI)")
+        self.assertEqual(display_name("Sega Tetris (Japan) (DCNET).gdi", "Sega Tetris (DCNET)"), "Sega Tetris (DCNET)")
+        self.assertEqual(display_name("Sonic Adventure (USA) (Hack).chd", "Sonic Adventure"), "Sonic Adventure (Hack)")
+        self.assertEqual(patch_tags("Sega Tetris (Japan) (Patched).gdi"), ())
+        self.assertEqual(patch_tags("DCNET unrelated title.gdi"), ())
+
+    def test_service_requirements_are_separate(self):
+        original = classify("Daytona USA 2001 (Japan).gdi")
+        self.assertEqual(original.dreampi, "Patch-required")
+        self.assertTrue(matches_filter(original, "patch-required"))
+        self.assertFalse(matches_filter(original, "patched"))
+        usa = classify("Daytona USA (USA).chd")
+        self.assertEqual(usa.dreampi, "Setup")
+        self.assertTrue(matches_filter(usa, "dcnet"))
+        pal = classify("Daytona USA (Europe).chd")
+        self.assertFalse(matches_filter(pal, "dcnet"))
+        patched = classify("Daytona USA 2001 (Japan) [DCNet Patch].gdi")
+        self.assertEqual(patched.kind, "multiplayer")
+        self.assertEqual(patched.patches, ("DCNET",))
+        self.assertEqual(patched.dreampi, "Patch-required")
+        self.assertTrue(matches_filter(patched, "patched"))
+        self.assertEqual(classify("Sega Tetris (Japan).gdi").dreampi, "Patch-optional")
+        self.assertEqual(classify("4x4 Evolution (USA).chd").dcnet, "Listed")
+        self.assertIn("region check", classify("ChuChu Rocket! (USA).gdi").dcnet)
+        self.assertEqual(classify("Phantasy Star Online Ver. 2 (Europe).gdi").dcnet, "External · region check")
+        self.assertFalse(matches_filter(classify("Power Stone 2 (USA).gdi"), "dcnet"))
 
 if __name__ == "__main__":
     unittest.main()
