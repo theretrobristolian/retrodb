@@ -2351,6 +2351,31 @@ dreamcast_import() {
   dreamcast_audit
 }
 
+dreamcast_patch_reference() {
+  local root="$MOUNT/roms/downloads/dcpatched"
+  local dir="$HOME/retrodb-exports" output tmp rc=0
+  mount_ready || return 1
+  sudo test -d "$root" || { echo "[STOP] Dreamcast reference directory unavailable: $root"; return 1; }
+  mkdir -p "$dir" || return 1
+  output="$dir/dreamcast-live-reference.json"
+  tmp="$(mktemp "$dir/.dreamcast-live-reference.XXXXXX")" || return 1
+  echo "[CHECK] Read-only Dreamcast Live checksum reference import"
+  echo "[INFO] NAS ZIPs remain unchanged; temporary extraction uses /var/tmp."
+  sudo python3 "$HERE/dreamcast_patch_reference.py" --root "$root" "$@" > "$tmp" || rc=$?
+  if (( rc == 0 )); then
+    mv -f -- "$tmp" "$output" || return 1
+    echo "[READY] $output"
+    echo "[INFO] Review provenance, missing archives and CHD warnings before sharing."
+  elif [[ -s "$tmp" ]]; then
+    local partial="$dir/dreamcast-live-reference-partial-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID.json"
+    mv -- "$tmp" "$partial" || return 1
+    echo "[WARN] Partial register: $partial (previous complete register retained)"
+  else
+    rm -f -- "$tmp"
+  fi
+  return "$rc"
+}
+
 dreamcast_audit() {
   local root="$MOUNT/roms/sega/dreamcast"
   local report="$HOME/retrodb-exports/RetroDB-Sega-Dreamcast.csv"
@@ -2924,6 +2949,7 @@ more_menu() {
     echo '  8) RetroNAS settings         - Mount, connection and server config'
     echo '  9) Import PS2 online data    - Community CSV to offline catalogue'
     echo ' 10) Refresh XLink PS2 LAN    - Official supported-game titles'
+    echo ' 11) Dreamcast Live reference - Generate patched disc checksum register'
     echo
     echo '  0) Back to main menu'
     echo '----------------------------------------------------------------'
@@ -2939,6 +2965,7 @@ more_menu() {
       8) retronas_menu ;;
       9) run online_import_menu; pause ;;
      10) run xlink_import_menu; pause ;;
+     11) run dreamcast_patch_reference; pause ;;
       0|q|Q) return 0 ;;
       '') continue ;;
       *) echo 'Invalid option.'; pause ;;
@@ -3193,6 +3220,7 @@ case "${1:-menu}" in
   patch-apply) patch_apply ;;
   status) header ;;
   dreamcast-audit) dreamcast_audit ;;
+  dreamcast-patch-reference) dreamcast_patch_reference "${@:2}" ;;
   dreamcast-rename) dreamcast_rename ;;
   dreamcast-import) dreamcast_import ;;
   wii-audit) wii_audit ;;
