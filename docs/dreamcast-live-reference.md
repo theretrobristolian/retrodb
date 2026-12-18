@@ -98,6 +98,15 @@ checks and journal still apply; folder-only patch claims without a verified
 reference remain for review. TOSEC `(JP)`, `(US)` and `(EU)` are recognised as
 region abbreviations, not evidence of patch identity.
 
+Some GDI archives (including Golf Shiyouyo 2) contain a standalone
+32 KiB `IP.BIN` boot file in addition to the descriptor and referenced tracks.
+An isolated, exact-reference GDI release can be renamed with this file only
+when its size and SHA-256 match the corresponding archive member. The file
+keeps its original name and bytes and is included in the rename journal.
+Only the small boot file is read for this check; cached track matches remain
+usable. Unknown extras, different boot files, symlinks and shared release
+folders remain for manual review.
+
 ## Original title artwork and metadata
 
 A verified game reference can display original-title artwork and original release

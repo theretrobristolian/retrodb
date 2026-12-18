@@ -178,8 +178,21 @@ def _plan(root, reference, resolver):
                 row["status"] = "VALID"
                 continue
             if p.parent not in (root, root/"chd", root/"gdi"):
-                if parent_counts[p.parent] != 1 or set(p.parent.iterdir()) != set(sources):
+                if parent_counts[p.parent] != 1:
                     raise ValueError("Folder contains other files or images; leave untouched")
+                extras = sorted(set(p.parent.iterdir()) - set(sources))
+                if extras:
+                    if fmt != "gdi" or not match:
+                        raise ValueError("Folder contains other files or images; leave untouched")
+                    verified = reference.verified_ancillary(match, p, extras)
+                    sources.extend(verified)
+                    row["files"].extend(
+                        (x.relative_to(root).as_posix(), (target/x.name).relative_to(root).as_posix(),
+                         x.stat().st_size, x.stat().st_mtime_ns) for x in verified)
+                    row["size_bytes"] += sum(x.stat().st_size for x in verified)
+                    row["reason"] += "; verified IP.BIN preserved"
+                if set(p.parent.iterdir()) != set(sources):
+                    raise ValueError("Folder contents changed; leave untouched")
             if any(q.is_symlink() for q in (target, target.parent)):
                 raise ValueError("Symlink destination")
             case_only = (p.parent != target and

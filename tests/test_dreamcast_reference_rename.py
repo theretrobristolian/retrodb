@@ -1,4 +1,5 @@
 """Exercise reference-backed rename without commercial image data."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -27,12 +28,16 @@ class ReferenceRenameTests(unittest.TestCase):
         with self.track.open("rb") as f:
             h = digest_stream(f)
         layout = gdi_layout(self.disc, {self.track: h})
+        self.boot = b"b" * 32768
         self.register = base / "register.json"
         self.register.write_text(json.dumps({
             "schema_version": 1, "archives": [{
                 "archive": "aero-fsd-patched-gdi.zip", "source": "reference",
                 "title": "Aero Dancing FSD", "variant": "Private-server patch",
-                "modification": "network", "images": [dict(layout, format="gdi")]}]}))
+                "modification": "network",
+                "images": [dict(layout, format="gdi", name="release/disc.gdi")],
+                "members": [{"name": "release/IP.BIN", "size_bytes": len(self.boot),
+                             "sha256": hashlib.sha256(self.boot).hexdigest()}]}]}))
         self.matcher = ReferenceMatcher(self.root, self.register, base / "cache", chdman="")
         self.addCleanup(self.matcher.close)
         self.resolver = Mock()
@@ -53,6 +58,42 @@ class ReferenceRenameTests(unittest.TestCase):
         self.assertEqual(tracks(target), ["track01.iso"])
         self.assertFalse(self.folder.exists())
         self.assertEqual(plan(self.root, reference=self.matcher, resolver=self.resolver)[0]["status"], "VALID")
+
+    def test_registered_boot_file_moves_with_release_without_rehashing_tracks(self):
+        boot = self.folder / "IP.BIN"
+        boot.write_bytes(self.boot)
+        rows = plan(self.root, reference=self.matcher, resolver=self.resolver)
+        self.assertEqual(rows[0]["status"], "PROPOSED")
+        self.assertIn("verified IP.BIN", rows[0]["reason"])
+        checked = self.matcher.checked
+        rows = plan(self.root, reference=self.matcher, resolver=self.resolver)
+        self.assertEqual(self.matcher.checked, checked)
+        self.assertEqual(rows[0]["size_bytes"], self.disc.stat().st_size + self.track.stat().st_size + len(self.boot))
+        apply(self.root, rows, self.journal)
+        dest = self.root / rows[0]["destination"]
+        self.assertEqual((dest.parent / "IP.BIN").read_bytes(), self.boot)
+        self.assertFalse(self.folder.exists())
+        self.assertIn("IP.BIN", self.journal.read_text())
+        self.assertEqual(plan(self.root, reference=self.matcher, resolver=self.resolver)[0]["status"], "VALID")
+
+    def test_modified_boot_file_held_for_review(self):
+        (self.folder / "IP.BIN").write_bytes(b"x" * len(self.boot))
+        row = plan(self.root, reference=self.matcher, resolver=self.resolver)[0]
+        self.assertEqual(row["status"], "REVIEW")
+        self.assertIn("SHA-256", row["reason"])
+
+    def test_verified_boot_and_unknown_extra_held_for_review(self):
+        (self.folder / "IP.BIN").write_bytes(self.boot)
+        (self.folder / "notes.txt").write_text("unknown")
+        row = plan(self.root, reference=self.matcher, resolver=self.resolver)[0]
+        self.assertEqual(row["status"], "REVIEW")
+
+    def test_symlink_boot_held_for_review(self):
+        actual = Path(self.tmp.name) / "actual.bin"
+        actual.write_bytes(self.boot)
+        (self.folder / "IP.BIN").symlink_to(actual)
+        row = plan(self.root, reference=self.matcher, resolver=self.resolver)[0]
+        self.assertEqual(row["status"], "REVIEW")
 
     def test_folder_patch_but_wrong_hash_not_renamed(self):
         self.track.write_bytes(b"z" * 2048)

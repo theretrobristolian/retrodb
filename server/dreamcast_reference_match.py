@@ -1,7 +1,8 @@
 """Read-only, cached matching against the community Dreamcast Live register."""
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -48,6 +49,7 @@ class ReferenceMatcher:
             raise ValueError("Unsupported Dreamcast Live reference schema")
         self.version = hashlib.sha256(raw).hexdigest()
         self.gdi, self.cdi, self.chd = {}, {}, {}
+        self.boot_members = {}
         for a in data["archives"]:
             # Unknown-source entries remain in the register for review, never
             # asserted as Dreamcast Live releases by the automatic matcher.
@@ -56,6 +58,17 @@ class ReferenceMatcher:
             title = a["title"]
             meta = dict(archive=a["archive"], title=title, variant=a["variant"],
                         modification=a["modification"], region=REGIONS.get(title, ""))
+            # Only a single GDI and a single explicitly registered boot file
+            # in its directory can establish ancillary-file identity.
+            gdis = [i for i in a["images"] if i["format"] == "gdi"]
+            if len(gdis) == 1 and gdis[0].get("name"):
+                folder = PurePosixPath(gdis[0]["name"]).parent
+                boot = [m for m in a.get("members", [])
+                        if PurePosixPath(m["name"]).parent == folder
+                        and PurePosixPath(m["name"]).name.casefold() == "ip.bin"]
+                if (len(boot) == 1 and boot[0].get("size_bytes") == 32768
+                        and re.fullmatch(r"[0-9a-f]{64}", boot[0].get("sha256", ""))):
+                    self.boot_members[a["archive"]] = boot[0]
             for image in a["images"]:
                 def add(index, key, method):
                     entry = dict(meta, method=method)
@@ -143,6 +156,25 @@ class ReferenceMatcher:
                 self.close()
         self.matched += bool(result)
         return result
+
+    def verified_ancillary(self, match, descriptor, extras):
+        """Allow only a byte-exact, registered standalone IP.BIN beside a GDI."""
+        expected = self.boot_members.get(match["archive"]) if match and match["method"] == "GDI_TRACKS" else None
+        if not expected or len(extras) != 1:
+            raise ValueError("Folder contains other files or images; leave untouched")
+        p = extras[0]
+        if (p.name.casefold() != "ip.bin" or p.parent != descriptor.parent
+                or p.is_symlink() or not p.is_file()
+                or not p.resolve().is_relative_to(self.root)):
+            raise ValueError("Folder contains unverified extra file: " + p.name)
+        before = signature(p.stat())
+        if before[0] != expected["size_bytes"]:
+            raise ValueError("IP.BIN size does not match Dreamcast Live reference")
+        with p.open("rb") as f:
+            actual = digest_stream(f)
+        if signature(p.stat()) != before or actual["sha256"] != expected["sha256"]:
+            raise ValueError("IP.BIN SHA-256 does not match Dreamcast Live reference or file changed")
+        return [p]
 
     def report(self):
         print(f"[DREAMCAST LIVE] {self.matched} exact matches | {self.hits} cached | {self.checked} checked | {self.errors} review")
