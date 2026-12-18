@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -17,6 +19,7 @@ SYSTEMS = {
     "dreamcast": ("dreamcast", "roms/sega/dreamcast", {".gdi", ".chd", ".cdi", ".cue", ".m3u", ".elf"}),
     "ps2": ("playstation-2", "roms/sony/playstation2", {".iso", ".chd", ".cso", ".cue", ".m3u", ".elf", ".bin", ".gz", ".zso"}),
 }
+DEFAULT_ENV_FILE = Path("/etc/retrodb/retrodb.env")
 SERIAL = re.compile(r"^(?:SLUS|SLES|SCES|SCUS|SLPS|SLPM|SCAJ|SCPS|SLKA|SCKA|SCED|SCZS)[_. -]*\d{3}[. -]*\d{2}[ ._-]*", re.I)
 REGION = re.compile(r"\s*\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|Korea|France|Germany|Italy|Spain|United Kingdom|Region Unknown)(?:\s*,\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil|Korea|France|Germany|Italy|Spain|United Kingdom))*\)", re.I)
 LANG = re.compile(r"\s*\((?:En|Ja|Fr|De|Es|It|Nl|Pt|Sv|No|Da|Fi|Ko|Zh|Ru)(?:\s*,\s*(?:En|Ja|Fr|De|Es|It|Nl|Pt|Sv|No|Da|Fi|Ko|Zh|Ru))*\)", re.I)
@@ -65,8 +68,31 @@ def live_file(root, value):
     return path.is_file() and path.resolve().is_relative_to(root.resolve())
 
 
-def catalogue(system):
+def catalogue(system, env_file=DEFAULT_ENV_FILE):
+    """Read titles under the database service identity, not the NAS writer."""
+    if os.geteuid() == 0:
+        # The manager needs root to access the protected NAS mount and export
+        # folder. PostgreSQL uses peer auth, so only the DB reader changes UID.
+        command = ["/usr/sbin/runuser", "-u", "retrodb", "--", "/usr/bin/env",
+                   f"PYTHONPATH={Path(__file__).resolve().parents[1]}", sys.executable,
+                   "-m", "retrodb.recalbox_sync", "catalogue",
+                   "--system", system, "--env-file", str(env_file)]
+        result = subprocess.run(command, stdout=subprocess.PIPE, text=True, cwd="/")
+        if result.returncode:
+            raise ValueError("Catalogue read failed as retrodb service user; no gamelist written")
+        titles = json.loads(result.stdout)
+        if not isinstance(titles, dict) or not titles or not all(
+            isinstance(path, str) and isinstance(title, str) for path, title in titles.items()
+        ):
+            raise ValueError("Invalid or empty catalogue from service user")
+        return titles
+    return _catalogue(system, env_file)
+
+
+def _catalogue(system, env_file):
     # Import deployment dependencies only for DB access; pure planner is testable.
+    from retrodb.cli import load_environment_file
+    load_environment_file(env_file)
     from sqlalchemy import select
     from sqlalchemy.orm import Session
     from retrodb.database import get_engine
@@ -216,10 +242,10 @@ def write_exclusive(path, data):
         os.fsync(handle.fileno())
 
 
-def preview(mount, system, folder):
+def preview(mount, system, folder, env_file=DEFAULT_ENV_FILE):
     root = system_root(mount, system)
     original = read_existing(root)
-    data, counts, review = plan(root, system, original, catalogue(system))
+    data, counts, review = plan(root, system, original, catalogue(system, env_file))
     previous = sorted(folder.parent.glob(system + "-*/applied.json"), reverse=True)
     drift = None
     if previous:
@@ -245,7 +271,7 @@ def preview(mount, system, folder):
     return manifest
 
 
-def apply(mount, system, folder):
+def apply(mount, system, folder, env_file=DEFAULT_ENV_FILE):
     root = system_root(mount, system)
     manifest = json.loads((folder / "plan.json").read_text())
     data = (folder / "proposed.xml").read_bytes()
@@ -259,7 +285,7 @@ def apply(mount, system, folder):
         return
     # Recompute against current DB and file existence on writable mount; apply
     # only exactly the content previewed, not a new unapproved proposal.
-    again, _, _ = plan(root, system, original, catalogue(system))
+    again, _, _ = plan(root, system, original, catalogue(system, env_file))
     if again != data:
         raise ValueError("Catalogue or collection changed since preview; retry")
     write_exclusive(folder / "original.xml", original)
@@ -285,16 +311,27 @@ def apply(mount, system, folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("preview", "apply"))
+    parser.add_argument("operation", choices=("preview", "apply", "catalogue"))
     parser.add_argument("--system", choices=SYSTEMS, required=True)
-    parser.add_argument("--mount", type=Path, required=True)
-    parser.add_argument("--folder", type=Path, required=True)
-    parser.add_argument("--env-file", type=Path, default=Path("/etc/retrodb/retrodb.env"))
+    parser.add_argument("--mount", type=Path)
+    parser.add_argument("--folder", type=Path)
+    parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
     args = parser.parse_args()
-    from retrodb.cli import load_environment_file
-    load_environment_file(args.env_file)
-    (preview if args.operation == "preview" else apply)(args.mount, args.system, args.folder)
+    if args.operation != "catalogue" and (args.mount is None or args.folder is None):
+        parser.error("--mount and --folder are required for preview/apply")
+    try:
+        if args.operation == "catalogue":
+            if os.geteuid() == 0:
+                raise ValueError("Catalogue worker must run as the retrodb service user")
+            print(json.dumps(_catalogue(args.system, args.env_file)))
+        else:
+            (preview if args.operation == "preview" else apply)(
+                args.mount, args.system, args.folder, args.env_file)
+    except (ValueError, OSError) as exc:
+        print(f"[STOP] {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

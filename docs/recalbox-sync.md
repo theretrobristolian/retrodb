@@ -10,6 +10,12 @@ gamelist is the only NAS file replaced by the confirmed apply operation.
 | Dreamcast | roms/sega/dreamcast | dreamcast |
 | PlayStation 2 | roms/sony/playstation2 | ps2 |
 
+The database reader runs under the existing `retrodb` Linux service account
+(using `runuser` when the manager is elevated). This matches PostgreSQL peer
+authentication used by the deployment; no PostgreSQL password or authentication
+configuration change is needed. The parent operation retains its existing NAS
+access and local export ownership workflow.
+
 Run an ordinary audit if the database is stale, then preview:
 
 ```sh

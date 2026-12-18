@@ -1,13 +1,44 @@
+import json
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
-from retrodb.recalbox_sync import plan, local_title, apply, digest, relative
+from retrodb.recalbox_sync import plan, local_title, apply, digest, relative, catalogue
 
 
 class RecalboxTests(unittest.TestCase):
+    def test_root_catalogue_runs_as_service_user(self):
+        env_file = Path("/etc/retrodb/retrodb.env")
+        titles = {"gdi/Game.gdi": "Game"}
+        response = subprocess.CompletedProcess([], 0, json.dumps(titles))
+        with patch("retrodb.recalbox_sync.os.geteuid", return_value=0), \
+             patch("retrodb.recalbox_sync.subprocess.run", return_value=response) as run, \
+             patch("retrodb.recalbox_sync._catalogue") as direct:
+            self.assertEqual(catalogue("dreamcast", env_file), titles)
+            self.assertEqual(run.call_args.args[0], [
+                "/usr/sbin/runuser", "-u", "retrodb", "--", "/usr/bin/env",
+                f"PYTHONPATH={Path(__file__).resolve().parents[1] / 'backend'}", sys.executable,
+                "-m", "retrodb.recalbox_sync", "catalogue",
+                "--system", "dreamcast", "--env-file", str(env_file)])
+            direct.assert_not_called()
+
+    def test_root_catalogue_failure_stops_sync(self):
+        response = subprocess.CompletedProcess([], 1, "")
+        with patch("retrodb.recalbox_sync.os.geteuid", return_value=0), \
+             patch("retrodb.recalbox_sync.subprocess.run", return_value=response):
+            with self.assertRaisesRegex(ValueError, "Catalogue read failed"):
+                catalogue("ps2")
+
+    def test_nonroot_catalogue_reads_directly(self):
+        with patch("retrodb.recalbox_sync.os.geteuid", return_value=1001), \
+             patch("retrodb.recalbox_sync._catalogue", return_value={"Game.iso": "Game"}) as direct:
+            self.assertEqual(catalogue("ps2"), {"Game.iso": "Game"})
+            direct.assert_called_once_with("ps2", Path("/etc/retrodb/retrodb.env"))
+
     def test_dreamcast_cleanup_and_idempotence(self):
         source = b"""<gameList>
 <game><path>gdi/Illbleed (USA)/Illbleed (USA).gdi</path><name>Marvel vs. Capcom 2</name><image>wrong.png</image><id>23</id><favorite>true</favorite><md5>bad</md5></game>
