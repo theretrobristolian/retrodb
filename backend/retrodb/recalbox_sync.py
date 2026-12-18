@@ -23,6 +23,7 @@ DEFAULT_ENV_FILE = Path("/etc/retrodb/retrodb.env")
 SERIAL = re.compile(r"^(?:SLUS|SLES|SCES|SCUS|SLPS|SLPM|SCAJ|SCPS|SLKA|SCKA|SCED|SCZS)[_. -]*\d{3}[. -]*\d{2}[ ._-]*", re.I)
 REGION = re.compile(r"\s*\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|Korea|France|Germany|Italy|Spain|United Kingdom|Region Unknown)(?:\s*,\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil|Korea|France|Germany|Italy|Spain|United Kingdom))*\)", re.I)
 LANG = re.compile(r"\s*\((?:En|Ja|Fr|De|Es|It|Nl|Pt|Sv|No|Da|Fi|Ko|Zh|Ru)(?:\s*,\s*(?:En|Ja|Fr|De|Es|It|Nl|Pt|Sv|No|Da|Fi|Ko|Zh|Ru))*\)", re.I)
+REVISION = re.compile(r"\s*\(Rev(?:ision)?\s+[A-Z0-9]+(?:[.-][A-Z0-9]+)*\)", re.I)
 DISC = re.compile(r"\((?:Disc|Disk|CD)\s*\d+(?:\s*of\s*\d+)?\)", re.I)
 # These are user preferences, not scraper-supplied identity evidence.
 USER_FIELDS = {"favorite", "hidden", "playcount", "lastplayed", "timeplayed", "emulator", "core", "ratio"}
@@ -48,6 +49,9 @@ def identity(text):
     text = SERIAL.sub("", text or "")
     text = REGION.sub("", LANG.sub("", text))
     text = DISC.sub("", text)
+    # Explicit dump revision tags are not a different game title. Keep them
+    # in the displayed title, but do not discard game-level media over them.
+    text = REVISION.sub("", text)
     text = re.sub(r"\s*\((?:DreamPi|DCNet|Flycast|English|DC Now)\)", "", text, flags=re.I)
     text = re.sub(r"^(.+?), (The|A|An)(?=\s*(?:[-:(]|$))", r"\2 \1", text.strip(), flags=re.I)
     return "".join(c for c in text.casefold() if c.isalnum())

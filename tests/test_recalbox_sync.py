@@ -59,6 +59,26 @@ class RecalboxTests(unittest.TestCase):
         self.assertIsNone(games[1].find("md5"))
         self.assertEqual(plan(Path("/"), "dreamcast", output, titles, lambda _: True)[0], output)
 
+    def test_revision_label_preserves_matching_game_art_only(self):
+        source = b"""<gameList>
+<game><path>gdi/Mortal Kombat Gold (USA) (Rev 1).gdi</path><name>Mortal Kombat Gold</name><image>mk.png</image><md5>descriptor</md5></game>
+<game><path>gdi/NFL Blitz 2000 (USA) (Rev 1).gdi</path><name>NFL Blitz 2001</name><image>wrong.png</image></game>
+<game><path>gdi/Fur Fighters (USA) (Rev B).gdi</path><name>Fur Fighters</name><box>fur.png</box></game>
+</gameList>"""
+        titles = {
+            "gdi/Mortal Kombat Gold (USA) (Rev 1).gdi": "Mortal Kombat Gold (Rev 1)",
+            "gdi/NFL Blitz 2000 (USA) (Rev 1).gdi": "NFL Blitz 2000 (Rev 1)",
+            "gdi/Fur Fighters (USA) (Rev B).gdi": "Fur Fighters (Rev B)",
+        }
+        output, counts, _ = plan(Path("/"), "dreamcast", source, titles, lambda _: True)
+        games = ET.fromstring(output).findall("game")
+        self.assertEqual(counts["metadata_reset"], 1)
+        self.assertEqual(games[0].findtext("name"), "Mortal Kombat Gold (Rev 1)")
+        self.assertEqual(games[0].findtext("image"), "mk.png")
+        self.assertIsNone(games[0].find("md5"))
+        self.assertIsNone(games[1].find("image"))
+        self.assertEqual(games[2].findtext("box"), "fur.png")
+
     def test_ps2_preserves_folder_and_unindexed_and_clears_wrong_art(self):
         source = b"""<gameList><folder><name>dvd</name><path>dvd</path></folder>
 <game><path>dvd/SCUS_974.81.God of War II.iso</path><name>God of War</name><image>wrong.png</image></game>

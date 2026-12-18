@@ -16,7 +16,15 @@ authentication used by the deployment; no PostgreSQL password or authentication
 configuration change is needed. The parent operation retains its existing NAS
 access and local export ownership workflow.
 
-Run an ordinary audit if the database is stale, then preview:
+If the index is stale, refresh the file inventory without hashing ROMs:
+
+```sh
+cd ~/retrodb
+sudo bash server/retronas.sh scan
+```
+
+This updates the shared library inventory (including PS1/PS2), not file
+contents. New or changed files may need a later RA audit. Then preview:
 
 ```sh
 retrodb recalbox-sync dreamcast
@@ -39,7 +47,8 @@ entries are excluded from the generated list; configure Recalbox's Dreamcast
 scanner accordingly to avoid reintroducing these tracks.
 
 An existing scraped name must agree with the catalogue or filename (after
-case, punctuation, region and common qualifier normalization) to carry over
+case, punctuation, region, explicit dump revision tags such as `(Rev A)`
+and common qualifier normalization) to carry over
 its scraped metadata. Otherwise the association is unconfirmed and its
 scraped fields are cleared in the proposal, including artwork links. This
 conservative rule can also flag legitimate alternate/localized names. Existing
