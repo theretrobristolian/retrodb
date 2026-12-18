@@ -83,7 +83,20 @@ green Patch means an exact network-modified reference match. Filename-only
 labels are amber. A matched patch does not establish that the private server or
 the specific emulator configuration works. Reference region hints do not prove
 hardware region restrictions; the PBA custom image removes region protection.
-No ROM renames, patch application, or image modifications are performed.
+The audit itself does not rename ROMs, apply patches, or modify images.
+
+### Reference-backed renaming
+
+`retrodb dreamcast-rename` uses the same reference matcher before filename
+region validation or RA release-description lookup. For example, the TOSEC-style
+Aero Dancing FSD GDI with `(JP)` in its name becomes
+`gdi/Aero Dancing FSD (Japan) (DREAMPI)/Aero Dancing FSD (Japan) (DREAMPI).gdi`
+only if the ordered track hashes match the published reference. English menu
+variants retain `(English)` and PBA retains `(DC Now)`. Track filenames and
+contents remain unchanged. The existing preview, confirmation, collision
+checks and journal still apply; folder-only patch claims without a verified
+reference remain for review. TOSEC `(JP)`, `(US)` and `(EU)` are recognised as
+region abbreviations, not evidence of patch identity.
 
 ## Sharing the register
 

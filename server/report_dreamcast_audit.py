@@ -7,7 +7,7 @@ import re
 import subprocess
 from collections import Counter
 from pathlib import Path
-from dreamcast_rename import discover, tracks, regular, canonical
+from dreamcast_rename import discover, tracks, regular, canonical, reference_name
 from report_megacd_audit import HASH
 from dreamcast_reference_match import ReferenceMatcher
 
@@ -84,7 +84,7 @@ def audit(root, hasher, games, reference=None):
                 r["reason"] = "Exact CDI reference; RA not checked for this format"
                 continue
             try:
-                title=canonical(p.stem)
+                title=canonical(reference_name(json.loads(r["dreamcast_reference"]))) if r["dreamcast_reference"] else canonical(p.stem)
                 r["destination"]=f'{r["format"]}/{title}/{title}.{r["format"]}'
                 if r["source"]!=r["destination"]:
                     r["status"]="TIDY_CANDIDATE"

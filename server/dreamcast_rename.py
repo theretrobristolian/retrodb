@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dreamcast layout organizer. Filename-based only; no claim of Redump hash verification."""
+"""Dreamcast layout organizer. Exact community references take precedence over filename/RA hints."""
 import argparse
 import collections
 import csv
@@ -9,8 +9,10 @@ from pathlib import Path
 import re
 import shlex
 import stat
+import subprocess
 import tempfile
-from dreamcast_release_names import ReleaseNames
+from dreamcast_release_names import ReleaseNames, SPECIAL
+from dreamcast_reference_match import ReferenceMatcher
 
 REGION = re.compile(r"\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom)(?:\s*,\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil|France|Germany|Spain|Italy|Korea|United Kingdom))*\)", re.I)
 
@@ -19,8 +21,8 @@ def canonical(stem):
     """Conservative Redump-style formatting; never invent a region or edition."""
     stem = stem.strip()
     # Explicit source-region labels take precedence over the unknown fallback.
-    aliases = {"NTSC-U": "USA", "NTSC-J": "Japan", "PAL": "Europe"}
-    stem = re.sub(r"\((NTSC-U|NTSC-J|PAL)\)", lambda m: "(" + aliases[m[1].upper()] + ")", stem, flags=re.I)
+    aliases = {"NTSC-U": "USA", "NTSC-J": "Japan", "PAL": "Europe", "JP": "Japan", "US": "USA", "EU": "Europe"}
+    stem = re.sub(r"\((NTSC-U|NTSC-J|PAL|JP|US|EU)\)", lambda m: "(" + aliases[m[1].upper()] + ")", stem, flags=re.I)
     if REGION.search(stem):
         stem = re.sub(r"\s*\(Region Unknown\)", "", stem, flags=re.I)
     stem = re.sub(r"\s*\[Region-Free Light Gun\]", " (Region-Free Light Gun)", stem, flags=re.I)
@@ -97,8 +99,38 @@ def descriptors(folder, formats=(".chd", ".gdi")):
             yield p
 
 
-def plan(root):
-    resolver = ReleaseNames()
+def reference_name(match):
+    """Name a uniquely matched release, retaining format-independent variants."""
+    title = match["title"]
+    region = match.get("region")
+    if not region:
+        raise ValueError("Exact reference found but region unknown; requires review")
+    name = f"{title} ({region})"
+    if match["modification"] == "network":
+        if title == "PBA Tour Bowling 2001":
+            return name + " (DC Now)"
+        if "English" in match["variant"]:
+            name += " (English)"
+        return name + " (DREAMPI)"
+    if match["modification"] in ("translation", "mod"):
+        return name + " (" + match["variant"] + ")"
+    raise ValueError("Exact reference is a utility; requires review")
+
+
+def plan(root, reference=None, resolver=None):
+    # Share the read-only audit cache. Apply uses its separate writable mount
+    # and independently revalidates identity instead of trusting the preview.
+    root = Path(root).resolve()
+    if reference is not None:
+        return _plan(root, reference, resolver or ReleaseNames())
+    reference = ReferenceMatcher(root)
+    try:
+        return _plan(root, reference, resolver or ReleaseNames())
+    finally:
+        reference.report()
+
+
+def _plan(root, reference, resolver):
     candidates = list(discover(root))
     parent_counts = collections.Counter(p.parent for p in candidates)
     gdi_counts = collections.Counter(p.parent for p in candidates if p.suffix.lower() == ".gdi")
@@ -112,23 +144,30 @@ def plan(root):
         try:
             if p.stat().st_size == 0:
                 raise ValueError("Empty image")
-            title = canonical(p.stem)
-            if fmt == "gdi":
-                tracks(p)
-            title, evidence, _, _ = resolver.resolve(p, title)
-            title = canonical(title)
-            row["reason"] = evidence
-            target = root / fmt / title
-            dest = target / (title+"."+fmt)
-            row["destination"] = dest.relative_to(root).as_posix()
             if fmt == "gdi" and gdi_counts[p.parent] > 1:
                 raise ValueError("Multiple GDI descriptors share a directory; isolate releases first")
             names = tracks(p) if fmt == "gdi" else []
             sources = [p, *(p.parent/n for n in names)]
             if fmt == "chd":
                 with p.open("rb") as f:
-                    if f.read(8) != b"MComprHD":
+                    if f.read(8)!=b"MComprHD":
                         raise ValueError("Not a CHD header")
+            # Resolve exact binary identity before requiring a region in the
+            # descriptor name or using a potentially shared RA hash.
+            match = reference.match(p, sources)
+            if match:
+                title = reference_name(match)
+                evidence = "Exact Dreamcast Live reference: " + match["archive"] + " (" + match["method"] + ")"
+            else:
+                title = canonical(p.stem)
+                if p.parent not in (root, root/"gdi", root/"chd") and SPECIAL.search(p.parent.name) and not SPECIAL.search(title):
+                    raise ValueError("Special release indicated by parent folder; exact reference not established; preserve for review")
+                title, evidence, _, _ = resolver.resolve(p, title)
+            title = canonical(title)
+            row["reason"] = evidence
+            target = root / fmt / title
+            dest = target / (title+"."+fmt)
+            row["destination"] = dest.relative_to(root).as_posix()
             row["size_bytes"] = sum(x.stat().st_size for x in sources)
             row["files"] = [(x.relative_to(root).as_posix(),
                               (target/(dest.name if x == p else x.name)).relative_to(root).as_posix(),
@@ -158,7 +197,7 @@ def plan(root):
             row["status"] = "PROPOSED"
             for key in {v.casefold() for pair in row["files"] for v in pair[:2]}:
                 claimed[key] += 1
-        except (ValueError, OSError, UnicodeError) as e:
+        except (ValueError, OSError, UnicodeError, subprocess.SubprocessError) as e:
             row["reason"] = str(e)
     for row in rows:
         if row["status"] == "PROPOSED" and any(claimed[p.casefold()] > 1 for pair in row["files"] for p in pair[:2]):

@@ -14,7 +14,7 @@ class NetworkPatchRenameTests(unittest.TestCase):
             self.fail("Labelled patch must not be renamed from RA hash")
 
         resolver.identify = forbidden
-        for token in ("DCNET", "DC-Net", "DREAMPI", "Dream Pi", "Flycast"):
+        for token in ("DCNET", "DC-Net", "DREAMPI", "Dream Pi", "Flycast", "DC Now"):
             with self.subTest(token=token):
                 name = f"Sega Tetris (Japan) ({token})"
                 self.assertEqual(resolver.resolve(Path(name + ".gdi"), name)[0], name)
