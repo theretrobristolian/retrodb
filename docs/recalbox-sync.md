@@ -42,7 +42,13 @@ separate releases and explicit disc labels. Existing playable paths not present
 in the database are retained with a filename-based title and flagged; missing
 paths are retained for review rather than silently deleting their metadata.
 Unsafe paths and exact duplicated entries block the operation. Case-only
-variants are reported rather than adding another entry. Dreamcast BIN/ISO/RAW
+aliases are corrected to the unique indexed filename only when both paths
+resolve to the same live file (filesystem identity, no content hashing).
+If both entries exist, keep the canonical XML entry, copying missing user
+preferences and matching-title media links from the alias; conflicting user
+values are reported and canonical values retained. Distinct or unverified
+case variants are retained for review. Separate userdata INI files are not
+migrated; the original XML remains backed up. Dreamcast BIN/ISO/RAW
 entries are excluded from the generated list; configure Recalbox's Dreamcast
 scanner accordingly to avoid reintroducing these tracks.
 

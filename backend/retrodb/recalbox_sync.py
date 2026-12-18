@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -142,8 +143,64 @@ def set_text(game, tag, value):
     field.text = value
 
 
-def plan(root, system, original, titles, exists=None):
+def same_live_file(root, first, second):
+    # CIFS can resolve differently cased names to one file. Verify via stat,
+    # not contents, and never collapse independently indexed case variants.
+    try:
+        return (root / relative(first)).samefile(root / relative(second))
+    except OSError:
+        return False
+
+
+def accepted_identities(path, title, system):
+    return {identity(title), identity(local_title(path, system)), identity(PurePosixPath(path).stem)}
+
+
+def reconcile_case_aliases(tree, index, titles, system, exists, same_file, counts, review):
+    indexed = defaultdict(list)
+    for path in titles:
+        indexed[path.casefold()].append(path)
+    for alias in sorted(index):
+        if alias in titles:
+            continue
+        candidates = indexed.get(alias.casefold(), [])
+        if len(candidates) != 1:
+            continue
+        canonical = candidates[0]
+        if not exists(canonical) or not same_file(alias, canonical):
+            review.append("Unverified case variant retained: " + alias)
+            continue
+        stale = index.pop(alias)
+        if canonical not in index:
+            prefix = "./" if stale.findtext("path", "").startswith("./") else ""
+            set_text(stale, "path", prefix + canonical)
+            index[canonical] = stale
+            counts["case_paths_corrected"] += 1
+        else:
+            keep = index[canonical]
+            accepted = accepted_identities(canonical, titles[canonical], system)
+            # Carry over missing user preferences; keep canonical values when
+            # they conflict. Never transfer scrape fields from a wrong game.
+            good_names = (identity(keep.findtext("name", "")) in accepted
+                          and identity(stale.findtext("name", "")) in accepted)
+            for child in stale:
+                if child.tag not in USER_FIELDS and not (good_names and child.tag in MEDIA_FIELDS):
+                    continue
+                existing = keep.find(child.tag)
+                if existing is None:
+                    keep.append(deepcopy(child))
+                elif not existing.text and child.text:
+                    existing.text = child.text
+                elif child.tag in USER_FIELDS and child.text and existing.text != child.text:
+                    review.append(f"Conflicting {child.tag}; canonical value kept: {canonical}")
+            tree.remove(stale)
+            counts["case_duplicates_removed"] += 1
+        review.append(f"Verified case alias: {alias} -> {canonical}")
+
+
+def plan(root, system, original, titles, exists=None, same_file=None):
     exists = exists or (lambda path: live_file(root, path))
+    same_file = same_file or (lambda first, second: same_live_file(root, first, second))
     if not any(exists(path) for path in titles):
         raise ValueError("No indexed games reachable; refusing to generate a catalogue")
     tree = ET.fromstring(original) if original else ET.Element("gameList")
@@ -171,6 +228,8 @@ def plan(root, system, original, titles, exists=None):
             continue
         index[path] = game
 
+    reconcile_case_aliases(tree, index, titles, system, exists, same_file, counts, review)
+
     for path, title in sorted(titles.items()):
         if not exists(path):
             review.append("Indexed path not found; skipped: " + path)
@@ -191,7 +250,7 @@ def plan(root, system, original, titles, exists=None):
             review.append("Unindexed playable path retained: " + path)
         title = titles.get(path, local_title(path, system))
         previous = game.findtext("name", "")
-        accepted = {identity(title), identity(local_title(path, system)), identity(PurePosixPath(path).stem)}
+        accepted = accepted_identities(path, title, system)
         if previous and identity(previous) not in accepted:
             # No claim that an alias/translation is wrong; ambiguous associations
             # are deliberately discarded from the export, not from the media disk.

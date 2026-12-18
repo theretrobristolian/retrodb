@@ -104,6 +104,44 @@ class RecalboxTests(unittest.TestCase):
         self.assertEqual(counts["games"], 1)
         self.assertTrue(any("Case-variant" in x for x in review))
 
+    def test_verified_case_duplicates_merge_canonical_and_user_fields(self):
+        source = b"""<gameList>
+<game><path>./cd/GAME.iso</path><name>Game</name><favorite>true</favorite><playcount>1</playcount><image>cover.png</image></game>
+<game><path>./cd/Game.iso</path><name>Game</name><playcount>4</playcount></game>
+</gameList>"""
+        titles = {"cd/Game.iso": "Game"}
+        data, counts, review = plan(Path("/"), "ps2", source, titles, lambda _: True, lambda a,b: True)
+        games = ET.fromstring(data).findall("game")
+        self.assertEqual(counts["case_duplicates_removed"], 1)
+        self.assertEqual(counts["games"], 1)
+        self.assertNotIn("unindexed", counts)
+        self.assertEqual(games[0].findtext("path"), "./cd/Game.iso")
+        self.assertEqual(games[0].findtext("favorite"), "true")
+        self.assertEqual(games[0].findtext("playcount"), "4")
+        self.assertEqual(games[0].findtext("image"), "cover.png")
+        self.assertTrue(any("Conflicting playcount" in x for x in review))
+        self.assertEqual(plan(Path("/"), "ps2", data, titles, lambda _: True)[0], data)
+
+    def test_verified_single_case_alias_corrects_path(self):
+        source = b"<gameList><game><path>./cd/GAME.iso</path><name>Game</name></game></gameList>"
+        data, counts, _ = plan(Path("/"), "ps2", source, {"cd/Game.iso": "Game"}, lambda _: True, lambda a,b: True)
+        self.assertEqual(counts["case_paths_corrected"], 1)
+        self.assertEqual(ET.fromstring(data).findtext("game/path"), "./cd/Game.iso")
+
+    def test_distinct_case_paths_not_collapsed(self):
+        source = b"""<gameList><game><path>cd/GAME.iso</path><name>Game</name></game>
+<game><path>cd/Game.iso</path><name>Game</name></game></gameList>"""
+        for titles in ({"cd/Game.iso": "Game"}, {"cd/Game.iso": "Game", "cd/GAME.iso": "Game"}):
+            data, counts, _ = plan(Path("/"), "ps2", source, titles, lambda _: True, lambda a,b: False)
+            self.assertEqual(counts["games"], 2)
+            self.assertNotIn("case_duplicates_removed", counts)
+
+    def test_wrong_alias_art_not_copied(self):
+        source = b"""<gameList><game><path>cd/GAME.iso</path><name>Other Game</name><image>wrong.png</image></game>
+<game><path>cd/Game.iso</path><name>Game</name></game></gameList>"""
+        data, _, _ = plan(Path("/"), "ps2", source, {"cd/Game.iso": "Game"}, lambda _: True, lambda a,b: True)
+        self.assertIsNone(ET.fromstring(data).find("game/image"))
+
     def test_apply_refuses_changed_live_list_and_preserves_user_data(self):
         import json
         with tempfile.TemporaryDirectory() as tmp:
