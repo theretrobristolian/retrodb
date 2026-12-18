@@ -1302,6 +1302,13 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
                  detail("Collection path", item.relative_path))
     from retrodb.artwork import game_metadata, art_location, serial_key, thegamesdb_metadata
     meta = game_metadata(item.ra_game_id)
+    has_ra_metadata = bool(meta)
+    from retrodb.providers.dreamcast_art import for_reference
+    dc_original = for_reference(getattr(item, "dreamcast_reference", None)) if slug == "dreamcast" else None
+    if dc_original:
+        # These facts describe the original title, not the patched binary.
+        # Never use them to assign an RA ID or change achievement status.
+        meta = {**meta, **dc_original.metadata}
     tgdb = thegamesdb_metadata(item.id) if platform and platform.slug in ("playstation-3", "xbox") else {}
     serial = serial_key(item.filename) or serial_key(item.relative_path)
     icon_url = art_location(item.ra_game_id, "icon", meta.get("ImageIcon"))
@@ -1326,9 +1333,18 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
     elif ps3_cover_url:
         artwork = (f'<img class="game-cover" src="/art/thegamesdb/{item.id}" alt="Game box art" loading="lazy">'
                    if tgdb.get("artwork") else '<p class="muted">No verified cover art cached for this release yet.</p>')
+    elif dc_original and not box_url:
+        artwork = (
+            f'<figure><img class="game-cover" src="/art/dreamcast-reference/{escape(dc_original.key, quote=True)}" '
+            f'alt="{escape(dc_original.title + " artwork", quote=True)}" loading="lazy" '
+            'onerror="this.hidden=true;this.nextElementSibling.hidden=false">'
+            '<p class="muted" hidden>Reference artwork unavailable.</p>'
+            f'<figcaption class="muted">{escape(dc_original.cover_caption)} · '
+            f'<a href="{escape(dc_original.cover_page, quote=True)}" target="_blank" rel="noopener noreferrer">{escape(dc_original.cover_source)}</a></figcaption></figure>')
     elif box_url:
-        fallback_attr = (f' data-fallback="{escape(psbbn_url, quote=True)}"'
-                         if psbbn_url else "")
+        fallback_url = "/art/dreamcast-reference/" + dc_original.key if dc_original else psbbn_url
+        fallback_attr = (f' data-fallback="{escape(fallback_url, quote=True)}"'
+                         if fallback_url else "")
         artwork = (f'<img class="game-cover" src="{escape(box_url, quote=True)}"'
                    f'{fallback_attr} alt="Game cover" loading="lazy" '
                    'onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;'
@@ -1406,10 +1422,14 @@ def game_details(item_id: int, request: Request, db: Session = Depends(get_sessi
     source_label = ("Embedded Vita PARAM.SFO and local LiveArea artwork" if slug == "playstation-vita" else "Xbox XBE, xemu XDB and MobCat release catalogue" if platform and platform.slug == "xbox" else "Wii disc ID / folder; GameTDB titles and covers; RetroAchievements title catalogue (unverified hash)" if platform and platform.slug == "wii"
                     else "MAME XML ROM catalogue and ZIP member checksums" if platform and platform.slug in ("atomiswave","model2","model3") else "Saturn disc headers and RetroAchievements catalogue" if platform and platform.slug == "saturn" else "RetroAchievements Sega CD disc hash catalogue" if platform and platform.slug == "megacd" else "RetroAchievements 32X ROM hash catalogue" if platform and platform.slug == "sega-32x" else "TheGamesDB cache and local GameDB" if tgdb else "Local ISO filename and GameDB catalogue" if platform and platform.slug == "playstation-3"
                     else "RetroAchievements")
+    if dc_original:
+        source_label = ("RetroAchievements + " if has_ra_metadata else "") + dc_original.source_label + " (original release)"
     if extra:
         source_label += " + GameDB/IGDB"
     game_panel = (f'<section class="card"><h2>Game information</h2>{meta_panel}'
-                  f'{extra_info}<p class="muted meta-source">Sources: {escape(source_label)}</p></section>')
+                  f'{extra_info}<p class="muted meta-source">Sources: {escape(source_label)}'
+                  + (f' · <a href="{escape(dc_original.page, quote=True)}" target="_blank" rel="noopener noreferrer">Original release details</a>' if dc_original else "")
+                  + '</p></section>')
     alternative_panel = ""
     if platform and platform.slug == "sega-32x" and sega32x_soft_pass(item):
         verified = sega32x_verified_alternative(db, item)

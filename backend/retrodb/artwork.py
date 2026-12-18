@@ -208,3 +208,14 @@ def wii_cover(ident: str):
     if not valid_cover(path):
         raise HTTPException(404, "No cached Wii cover")
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/art/dreamcast-reference/{key}", include_in_schema=False)
+def dreamcast_reference_cover(key: str):
+    from retrodb.providers.dreamcast_art import BY_KEY, cached_cover
+    record = BY_KEY.get(key)
+    path = cached_cover(key) if record else None
+    if path is None:
+        raise HTTPException(404, "Dreamcast reference artwork unavailable")
+    return FileResponse(path, media_type="image/png" if record.extension == ".png" else "image/jpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})

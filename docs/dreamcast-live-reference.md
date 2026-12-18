@@ -98,6 +98,30 @@ checks and journal still apply; folder-only patch claims without a verified
 reference remain for review. TOSEC `(JP)`, `(US)` and `(EU)` are recognised as
 region abbreviations, not evidence of patch identity.
 
+## Original title artwork and metadata
+
+A verified game reference can display original-title artwork and original release
+facts even if the patched disc has no registered RetroAchievements hash.
+The fallback is selected by exact reference title and region, not fuzzy filename
+matching. English menu or server patches inherit the original release's cover;
+their patch/RA/online status stays independent.
+
+Eight Japanese release covers are mapped to checked paths in the
+[Libretro Dreamcast thumbnail collection](https://github.com/libretro-thumbnails/Sega_-_Dreamcast)
+(pinned to commit `28b140d16f188301ad697e5935c6dbb412a4ceda`).
+Four additional title illustrations are linked from [Dreamcast Live](https://dreamcastlive.net/games/);
+these are labelled community artwork, not verified retail packaging. Utility
+and boot discs without suitable artwork remain unillustrated. Release facts
+cite their respective community or release-information pages; the region-specific
+Daytona Japanese date is sourced from Time Extension rather than the US date.
+
+Existing RA box art is preferred where available. When missing or unavailable,
+the reference artwork is fetched on demand by a fixed allowlisted title key,
+validated as PNG/JPEG, bounded to 4 MB, and cached locally in
+`/var/cache/retrodb/artwork/dreamcast-reference`. Failed requests are retried
+after one hour; no artwork binaries are committed and no ROM reads occur.
+No new API keys, library scans, or database migrations are required.
+
 ## Sharing the register
 
 To retrieve the JSON from another computer with SSH access, run on that computer:
