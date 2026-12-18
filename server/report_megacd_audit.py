@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 FILE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|(\S+))\s+BINARY\s*$', re.I)
@@ -92,6 +93,9 @@ def serial(blocks):
     with first["path"].open("rb") as f:
         f.seek(start * first["width"] + (16 if first["width"] == 2352 else 0))
         header = f.read(512)
+    if header is None or len(header) != 512:
+        raise OSError(f"Disc header read incomplete: {first['path'].name} "
+                      f"(received {0 if header is None else len(header)} of 512 bytes)")
     if not header.startswith(b"SEGADISCSYSTEM"):
         return ""
     return header[0x180:0x18e].decode("ascii", errors="replace").strip()
@@ -139,7 +143,15 @@ def inventory(root, hasher=None, lookup=None):
                     raise ValueError("Orphaned BIN files")
                 row.update(tracks=sum(len(b["tracks"]) for b in blocks), files=len(blocks),
                            size_bytes=sum(b["path"].stat().st_size for b in blocks),
-                           serial=serial(blocks), status="VALID")
+                           status="VALID")
+                # The serial is optional metadata, not the RA identity. A
+                # transient header read failure must not drop a structurally
+                # valid CUE from the portal inventory or stop the audit.
+                try:
+                    row["serial"] = serial(blocks)
+                except OSError as exc:
+                    row["reason"] = f"Serial unavailable: {exc}"
+                    print(f"[WARN] Mega CD {folder.name}/{cue.name}: {row['reason']}", file=sys.stderr)
                 if len(blocks) > 1 or cue.stem != folder.name or blocks[0]["path"].stem != folder.name:
                     row["status"] = "TIDY_CANDIDATE"
                 if hasher:
@@ -168,6 +180,9 @@ def title_key(title):
 ALIASES = {"battlefrenzy": "bloodshot", "beastii": "shadowofthebeastii",
            "blackholeassault": "blackholeassault"}
 
+def append_reason(row, message):
+    return "; ".join(filter(None, (row.get("reason"), message)))
+
 def reconcile(rows, lookup):
     def key(title):
         k = title_key(title)
@@ -189,17 +204,17 @@ def reconcile(rows, lookup):
             alt = sorted(local, key=lambda r: (r["ra_status"] != "SUPPORTED", r["folder"]))[0]
             row.update(collection_status="SOFT_PASS" if alt["ra_status"] == "SUPPORTED" else "SOFT_PASS_NO_SET",
                        candidate_ra_id=alt["ra_game_id"], local_alternative=alt["folder"],
-                       reason="Another local release has an exact registered RA hash; this image remains unmatched")
+                       reason=append_reason(row, "Another local release has an exact registered RA hash; this image remains unmatched"))
         else:
             candidates = games.get(k, {})
             if len(candidates) == 1:
                 ident, game = next(iter(candidates.items()))
                 row.update(collection_status="ALTERNATIVE_REQUIRED" if int(game.get("NumAchievements") or 0) else "TITLE_NO_SET",
                            candidate_ra_id=ident,
-                           reason="Catalogue title candidate only; local hash not registered")
+                           reason=append_reason(row, "Catalogue title candidate only; local hash not registered"))
             else:
                 row.update(collection_status="REVIEW",
-                           reason="No unique title candidate in cached registered-hash catalogue; check alternate titles or missing listing")
+                           reason=append_reason(row, "No unique title candidate in cached registered-hash catalogue; check alternate titles or missing listing"))
     return rows
 
 def main():
