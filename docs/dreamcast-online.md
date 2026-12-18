@@ -33,7 +33,7 @@ hashing is performed by browsing.
   DreamPi requirements are not copied into DCNet requirements.
 - **Labelled patched editions**: filenames containing an explicit marker such as
   `Sega Tetris (Japan) (DCNET).chd`, `(DREAMPI)` or `[Flycast Patch]` are
-  displayed with a corresponding suffix if not reference-matched. A label is collector-supplied metadata,
+  displayed with the brand-cased suffix `(DCNet)`, `(DreamPi)` or `(Flycast)` if not reference-matched. A label is collector-supplied metadata,
   not a hash or binary verification. A generic `(Patched)` does not identify the
   intended service. Do not apply these markers to originals that merely support
   a network service.
@@ -42,6 +42,11 @@ hashing is performed by browsing.
   descriptor needs its track files alongside it. A new audit is needed to index newly added images and compute exact reference evidence. Browsing does not hash files.
 - The rename resolver preserves explicitly labelled network patches; RA matches
   do not establish an unmodified dump or a working online connection.
+
+Display names are presentation only: verified patches use `(DreamPi)`, and
+Shenmue’s fourth disc is shown as `Shenmue Passport (Disc 4 of 4)` when the
+filename includes that disc count. Original filenames and checksum evidence stay
+unchanged, and existing uppercase patch tags remain recognised.
 
 Historic region matching and service hints are curated in
 `backend/retrodb/dreamcast_online.py`. Links and reference status are not live

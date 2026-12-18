@@ -390,6 +390,7 @@ _DISPLAY_ALIASES = {
     "chuchurocket": "ChuChu Rocket!",
 }
 _DISPLAY_REGIONS = set(_REGION) | {"asia", "brazil", "france", "germany", "spain", "italy", "korea", "united kingdom", "region unknown"}
+_DISPLAY_PATCH_LABELS = {"DREAMPI": "DreamPi", "DCNET": "DCNet", "FLYCAST": "Flycast"}
 _DISPLAY_QUALIFIER = re.compile(r"\((?:Disc\s+\d+[^)]*|Rev[^)]*|v\d[^)]*|Version[^)]*|Alt[^)]*)\)", re.I)
 
 
@@ -403,7 +404,7 @@ def display_name(filename: str, title: str = "", reference: dict | None = None) 
                 return title + " (DC Now)"
             if "English" in variant:
                 title += " (English)"
-            return title + " (DREAMPI)"
+            return title + " (DreamPi)"
         if reference["modification"] in ("translation", "mod"):
             return f"{title} ({variant})"
         return title
@@ -420,6 +421,10 @@ def display_name(filename: str, title: str = "", reference: dict | None = None) 
     # Alias is based on filename, not an ambiguous shared RA title.
     if key in _DISPLAY_ALIASES:
         shown = _DISPLAY_ALIASES[key]
+    elif key == _key("Shenmue Passport"):
+        # The fourth disc is Passport, not another gameplay disc. Keep its
+        # disc number but leave the legacy bracketed revision in the filename.
+        shown = "Shenmue Passport"
     for qualifier in _DISPLAY_QUALIFIER.findall(stem):
         if qualifier.casefold() not in shown.casefold():
             shown += " " + qualifier
@@ -428,7 +433,7 @@ def display_name(filename: str, title: str = "", reference: dict | None = None) 
     tags = patch_tags(filename)
     if (tags or re.search(r"\b(?:patch(?:ed)?|hack|translation|translated|prototype|beta|demo|homebrew|modified)\b", stem, re.I)) and key not in _DISPLAY_ALIASES:
         shown = local
-    return shown + "".join(f" ({tag})" for tag in tags)
+    return shown + "".join(f" ({_DISPLAY_PATCH_LABELS[tag]})" for tag in tags)
 
 
 @dataclass(frozen=True)

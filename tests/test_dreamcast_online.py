@@ -45,12 +45,31 @@ class DreamcastOnlineTests(unittest.TestCase):
         self.assertEqual(display_name("ChuChu Rocket! (Japan).gdi", "ChuChu Rocket"), "ChuChu Rocket!")
         self.assertEqual(display_name("Sonic Adventure (Disc 1) (USA) (Rev A).gdi", "Sonic Adventure"),
                          "Sonic Adventure (Disc 1) (Rev A)")
-        self.assertEqual(display_name("Sega Tetris (Japan) [DCNet Patch].chd", "Sega Tetris"), "Sega Tetris (DCNET)")
-        self.assertEqual(display_name("Sega Tetris (Japan) (Patched for DreamPi).chd", "Sega Tetris"), "Sega Tetris (DREAMPI)")
-        self.assertEqual(display_name("Sega Tetris (Japan) (DCNET).gdi", "Sega Tetris (DCNET)"), "Sega Tetris (DCNET)")
+        self.assertEqual(display_name("Sega Tetris (Japan) [DCNet Patch].chd", "Sega Tetris"), "Sega Tetris (DCNet)")
+        self.assertEqual(display_name("Sega Tetris (Japan) (Patched for DreamPi).chd", "Sega Tetris"), "Sega Tetris (DreamPi)")
+        self.assertEqual(display_name("Sega Tetris (Japan) (DCNET).gdi", "Sega Tetris (DCNET)"), "Sega Tetris (DCNet)")
         self.assertEqual(display_name("Sonic Adventure (USA) (Hack).chd", "Sonic Adventure"), "Sonic Adventure (Hack)")
         self.assertEqual(patch_tags("Sega Tetris (Japan) (Patched).gdi"), ())
         self.assertEqual(patch_tags("DCNET unrelated title.gdi"), ())
+
+    def test_passport_friendly_display_and_disc_identity(self):
+        filename = "Shenmue (USA) (Disc 4 of 4)[Passport v1.004].gdi"
+        self.assertEqual(display_name(filename), "Shenmue Passport (Disc 4 of 4)")
+        self.assertEqual(display_name(filename, "Shenmue"), "Shenmue Passport (Disc 4 of 4)")
+        self.assertEqual(display_name("Shenmue (USA) (Disc 4).chd"), "Shenmue Passport (Disc 4)")
+        self.assertEqual(display_name("Shenmue Passport (USA).gdi"), "Shenmue Passport")
+        self.assertEqual(display_name("Shenmue (USA) (Disc 1 of 4).gdi"), "Shenmue (Disc 1 of 4)")
+        self.assertEqual(classify(filename).kind, "features")
+        self.assertEqual(classify("Shenmue (USA) (Disc 1 of 4).gdi").kind, "na")
+
+    def test_patch_branding_does_not_change_internal_tags(self):
+        filename = "Sega Tetris (Japan) (English) (DREAMPI).gdi"
+        self.assertEqual(display_name(filename), "Sega Tetris (English) (DreamPi)")
+        self.assertEqual(patch_tags(filename), ("DREAMPI",))
+        self.assertEqual(display_name("Game (USA) [Flycast Patch].gdi"), "Game (Flycast)")
+        ref = {"title": "Sega Tetris", "variant": "English menus and private-server patch",
+               "modification": "network", "region": "Japan"}
+        self.assertEqual(display_name(filename, reference=ref), "Sega Tetris (English) (DreamPi)")
 
     def test_service_requirements_are_separate(self):
         original = classify("Daytona USA 2001 (Japan).gdi")
@@ -102,7 +121,7 @@ class DreamcastOnlineTests(unittest.TestCase):
         self.assertEqual(indicators(result)[3].state, "green")
         self.assertTrue(matches_filter(result, "patch-verified"))
         self.assertTrue(matches_filter(result, "reference-verified"))
-        self.assertEqual(display_name("wrong name.chd", reference=ref), "Daytona USA 2001 (DREAMPI)")
+        self.assertEqual(display_name("wrong name.chd", reference=ref), "Daytona USA 2001 (DreamPi)")
         translation = dict(ref, title="Culdcept II", modification="translation", variant="English translation")
         result = classify("wrong (DREAMPI).cdi", "", translation)
         self.assertNotIn("DREAMPI", result.patches)
