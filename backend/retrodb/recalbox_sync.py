@@ -1,0 +1,300 @@
+"""Preview-first Recalbox gamelist sync; never read or modify ROM contents."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import tempfile
+import xml.etree.ElementTree as ET
+
+from retrodb.dreamcast_online import display_name as dreamcast_name
+
+SYSTEMS = {
+    "dreamcast": ("dreamcast", "roms/sega/dreamcast", {".gdi", ".chd", ".cdi", ".cue", ".m3u", ".elf"}),
+    "ps2": ("playstation-2", "roms/sony/playstation2", {".iso", ".chd", ".cso", ".cue", ".m3u", ".elf", ".bin", ".gz", ".zso"}),
+}
+SERIAL = re.compile(r"^(?:SLUS|SLES|SCES|SCUS|SLPS|SLPM|SCAJ|SCPS|SLKA|SCKA|SCED|SCZS)[_. -]*\d{3}[. -]*\d{2}[ ._-]*", re.I)
+REGION = re.compile(r"\s*\((?:USA|Europe|Japan|World|Asia|Australia|Brazil|Korea|France|Germany|Italy|Spain|United Kingdom|Region Unknown)(?:\s*,\s*(?:USA|Europe|Japan|World|Asia|Australia|Brazil|Korea|France|Germany|Italy|Spain|United Kingdom))*\)", re.I)
+LANG = re.compile(r"\s*\((?:En|Ja|Fr|De|Es|It|Nl|Pt|Sv|No|Da|Fi|Ko|Zh|Ru)(?:\s*,\s*(?:En|Ja|Fr|De|Es|It|Nl|Pt|Sv|No|Da|Fi|Ko|Zh|Ru))*\)", re.I)
+DISC = re.compile(r"\((?:Disc|Disk|CD)\s*\d+(?:\s*of\s*\d+)?\)", re.I)
+# These are user preferences, not scraper-supplied identity evidence.
+USER_FIELDS = {"favorite", "hidden", "playcount", "lastplayed", "timeplayed", "emulator", "core", "ratio"}
+MEDIA_FIELDS = {"image", "box", "logo", "video", "thumbnail", "manual", "map", "marquee", "fanart", "mix", "screenshot", "titleshot"}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def local_title(path, system):
+    stem = PurePosixPath(path).stem
+    if system == "dreamcast":
+        return dreamcast_name(PurePosixPath(path).name)
+    text = SERIAL.sub("", stem)
+    text = REGION.sub("", LANG.sub("", text))
+    text = re.sub(r"^(.+?), (The|A|An)(?=\s*(?:[-:(]|$))", r"\2 \1", text, flags=re.I)
+    return text.replace("_", " ").strip(" .-_") or stem
+
+
+def identity(text):
+    # Compare game names, not disc/region/network labels or punctuation.
+    text = SERIAL.sub("", text or "")
+    text = REGION.sub("", LANG.sub("", text))
+    text = DISC.sub("", text)
+    text = re.sub(r"\s*\((?:DreamPi|DCNet|Flycast|English|DC Now)\)", "", text, flags=re.I)
+    text = re.sub(r"^(.+?), (The|A|An)(?=\s*(?:[-:(]|$))", r"\2 \1", text.strip(), flags=re.I)
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+def relative(value):
+    raw = value.removeprefix("./")
+    p = PurePosixPath(raw)
+    if not raw or p.is_absolute() or any(x in ("", ".", "..") for x in raw.split("/")) or "\\" in raw or ":" in raw:
+        raise ValueError("Unsafe gamelist path: " + value)
+    return p.as_posix()
+
+
+def live_file(root, value):
+    path = root / relative(value)
+    if any((root / Path(*Path(value).parts[:i])).is_symlink() for i in range(1, len(Path(value).parts)+1)):
+        return False
+    return path.is_file() and path.resolve().is_relative_to(root.resolve())
+
+
+def catalogue(system):
+    # Import deployment dependencies only for DB access; pure planner is testable.
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from retrodb.database import get_engine
+    from retrodb.models import CollectionSource, LibraryItem, Platform
+    from retrodb.web_ui import gamedb_title
+    slug, prefix, types = SYSTEMS[system]
+    result = {}
+    with Session(get_engine()) as session:
+        items = session.scalars(select(LibraryItem).join(Platform, Platform.id == LibraryItem.platform_id)
+            .join(CollectionSource, CollectionSource.id == LibraryItem.source_id)
+            .where(Platform.slug == slug, CollectionSource.slug == "retronas", LibraryItem.is_missing.is_(False))).all()
+        for item in items:
+            if not item.relative_path.startswith(prefix + "/"):
+                continue
+            path = relative(item.relative_path[len(prefix)+1:])
+            if PurePosixPath(path).suffix.lower() not in types:
+                continue
+            matched = item.ra_match_status == "matched" and bool(item.ra_game_id)
+            # A suggested RA title is not a verified identity.
+            official = (item.ra_game_title or "") if matched else ""
+            if system == "dreamcast":
+                title = dreamcast_name(item.filename, official, item.dreamcast_reference)
+            else:
+                title = gamedb_title(item, slug) or official or local_title(path, system)
+                title = SERIAL.sub("", title).strip(" .-_")
+                # Retain explicit disc/edition qualifiers carried by the filename.
+                for qualifier in DISC.findall(PurePosixPath(path).stem):
+                    if qualifier.casefold() not in title.casefold():
+                        title += " " + qualifier
+                # Do not collapse collector-labelled patches into the retail game.
+                if re.search(r"\b(?:patch(?:ed)?|hack|translation|prototype|beta|demo|modded)\b", PurePosixPath(path).stem, re.I):
+                    title = local_title(path, system)
+            result[path] = title or local_title(path, system)
+    if not result:
+        raise ValueError("No active catalogue entries; audit the system first")
+    return result
+
+
+def set_text(game, tag, value):
+    field = game.find(tag)
+    if field is None:
+        field = ET.SubElement(game, tag)
+    field.text = value
+
+
+def plan(root, system, original, titles, exists=None):
+    exists = exists or (lambda path: live_file(root, path))
+    if not any(exists(path) for path in titles):
+        raise ValueError("No indexed games reachable; refusing to generate a catalogue")
+    tree = ET.fromstring(original) if original else ET.Element("gameList")
+    if tree.tag != "gameList":
+        raise ValueError("Unexpected gamelist XML root")
+    types = SYSTEMS[system][2]
+    index = {}
+    counts = Counter()
+    review = []
+    for game in list(tree.findall("game")):
+        path = relative(game.findtext("path", ""))
+        suffix = PurePosixPath(path).suffix.lower()
+        if system == "dreamcast" and suffix in {".bin", ".iso", ".raw"}:
+            tree.remove(game)
+            counts["excluded_tracks"] += 1
+            continue
+        if suffix not in types:
+            review.append("Unsupported existing path retained: " + path)
+            continue
+        if path in index:
+            raise ValueError("Duplicate exact game path; review before syncing: " + path)
+        if not exists(path):
+            # Do not silently discard metadata for moved/temporarily inaccessible ROMs.
+            review.append("Existing path not found; retained: " + path)
+            continue
+        index[path] = game
+
+    for path, title in sorted(titles.items()):
+        if not exists(path):
+            review.append("Indexed path not found; skipped: " + path)
+            continue
+        if path not in index:
+            if any(old.casefold() == path.casefold() for old in index):
+                review.append("Case-variant existing path; not adding duplicate: " + path)
+                continue
+            game = ET.SubElement(tree, "game")
+            set_text(game, "path", path)
+            set_text(game, "name", title)
+            index[path] = game
+            counts["added"] += 1
+
+    for path, game in index.items():
+        if path not in titles:
+            counts["unindexed"] += 1
+            review.append("Unindexed playable path retained: " + path)
+        title = titles.get(path, local_title(path, system))
+        previous = game.findtext("name", "")
+        accepted = {identity(title), identity(local_title(path, system)), identity(PurePosixPath(path).stem)}
+        if previous and identity(previous) not in accepted:
+            # No claim that an alias/translation is wrong; ambiguous associations
+            # are deliberately discarded from the export, not from the media disk.
+            if any(c.tag not in USER_FIELDS | {"path", "name"} for c in game):
+                review.append(f"Unconfirmed scraped identity: {previous} -> {title} [{path}]")
+                counts["metadata_reset"] += 1
+                for child in list(game):
+                    if child.tag not in USER_FIELDS | {"path", "name"}:
+                        game.remove(child)
+                game.attrib.clear()
+        # Descriptor checksums are not Dreamcast disc identities. Never export
+        # them as a hint to later scrapers, even if the displayed title agreed.
+        if system == "dreamcast" and PurePosixPath(path).suffix.lower() == ".gdi":
+            for tag in ("hash", "md5"):
+                for child in game.findall(tag):
+                    game.remove(child)
+                    counts["descriptor_hashes_removed"] += 1
+        if previous != title:
+            set_text(game, "name", title)
+            counts["renamed"] += 1
+        if not any(game.findtext(tag) for tag in MEDIA_FIELDS):
+            counts["without_art"] += 1
+
+    counts["games"] = len(tree.findall("game"))
+    data = ET.tostring(tree, encoding="utf-8", xml_declaration=True)
+    # Avoid rewriting unchanged metadata merely due to XML formatting.
+    if original and ET.tostring(ET.fromstring(original), encoding="utf-8", xml_declaration=True) == data:
+        data = original
+    return data, dict(counts), review
+
+
+def system_root(mount, system):
+    if not os.path.ismount(mount):
+        raise ValueError("RetroNAS mount unavailable")
+    root = mount / SYSTEMS[system][1]
+    if not root.is_dir() or root.resolve() != root.absolute():
+        raise ValueError("Unsafe or unavailable system directory")
+    return root
+
+
+def read_existing(root):
+    path = root / "gamelist.xml"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("Unsafe gamelist.xml")
+    return path.read_bytes() if path.exists() else b""
+
+
+def write_exclusive(path, data):
+    with path.open("xb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def preview(mount, system, folder):
+    root = system_root(mount, system)
+    original = read_existing(root)
+    data, counts, review = plan(root, system, original, catalogue(system))
+    previous = sorted(folder.parent.glob(system + "-*/applied.json"), reverse=True)
+    drift = None
+    if previous:
+        try:
+            drift = json.loads(previous[0].read_text())["sha256"] != digest(original)
+        except (OSError, ValueError, KeyError):
+            print("[WARN] Previous sync manifest unreadable")
+        if drift:
+            print("[INFO] Live gamelist bytes differ from last applied export (may include formatting changes).")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=False)
+    write_exclusive(folder / "proposed.xml", data)
+    manifest = {"system": system, "before": digest(original), "after": digest(data),
+                "existed": (root / "gamelist.xml").exists(), "changed_since_last_export": drift,
+                "counts": counts, "review": review}
+    write_exclusive(folder / "plan.json", json.dumps(manifest, indent=2).encode())
+    print("[PREVIEW]", system, json.dumps(counts))
+    for line in review[:20]:
+        print("[REVIEW]", line)
+    if len(review) > 20:
+        print(f"[INFO] {len(review)-20} additional review entries in plan.json")
+    print("[READY]", folder)
+    print("[INFO] No NAS writes, no artwork downloads, no ROM hashing.")
+    return manifest
+
+
+def apply(mount, system, folder):
+    root = system_root(mount, system)
+    manifest = json.loads((folder / "plan.json").read_text())
+    data = (folder / "proposed.xml").read_bytes()
+    if manifest["system"] != system or digest(data) != manifest["after"]:
+        raise ValueError("Invalid or modified preview")
+    original = read_existing(root)
+    if digest(original) != manifest["before"] or (root / "gamelist.xml").exists() != manifest["existed"]:
+        raise ValueError("Live gamelist changed since preview; stop Recalbox and preview again")
+    if original == data:
+        print("[OK] No changes required")
+        return
+    # Recompute against current DB and file existence on writable mount; apply
+    # only exactly the content previewed, not a new unapproved proposal.
+    again, _, _ = plan(root, system, original, catalogue(system))
+    if again != data:
+        raise ValueError("Catalogue or collection changed since preview; retry")
+    write_exclusive(folder / "original.xml", original)
+    target = root / "gamelist.xml"
+    fd, filename = tempfile.mkstemp(prefix=".retrodb-gamelist-", dir=root)
+    temporary = Path(filename)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if read_existing(root) != original or target.exists() != manifest["existed"]:
+            raise ValueError("Live gamelist changed while staging; retry")
+        os.replace(temporary, target)
+        if read_existing(root) != data:
+            raise ValueError("Published gamelist verification failed; backup retained")
+        write_exclusive(folder / "applied.json", json.dumps({"sha256": digest(data)}).encode())
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    print("[OK] Gamelist updated; original backup:", folder / "original.xml")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("preview", "apply"))
+    parser.add_argument("--system", choices=SYSTEMS, required=True)
+    parser.add_argument("--mount", type=Path, required=True)
+    parser.add_argument("--folder", type=Path, required=True)
+    parser.add_argument("--env-file", type=Path, default=Path("/etc/retrodb/retrodb.env"))
+    args = parser.parse_args()
+    from retrodb.cli import load_environment_file
+    load_environment_file(args.env_file)
+    (preview if args.operation == "preview" else apply)(args.mount, args.system, args.folder)
+
+
+if __name__ == "__main__":
+    main()

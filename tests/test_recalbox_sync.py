@@ -1,0 +1,80 @@
+import tempfile
+from pathlib import Path
+import unittest
+import xml.etree.ElementTree as ET
+from unittest.mock import patch
+
+from retrodb.recalbox_sync import plan, local_title, apply, digest, relative
+
+
+class RecalboxTests(unittest.TestCase):
+    def test_dreamcast_cleanup_and_idempotence(self):
+        source = b"""<gameList>
+<game><path>gdi/Illbleed (USA)/Illbleed (USA).gdi</path><name>Marvel vs. Capcom 2</name><image>wrong.png</image><id>23</id><favorite>true</favorite><md5>bad</md5></game>
+<game><path>gdi/Illbleed (USA)/track03.bin</path><name>Crazy Taxi</name></game>
+<game><path>gdi/Crazy Taxi (USA)/Crazy Taxi (USA).gdi</path><name>Crazy Taxi</name><box>good.png</box><md5>descriptor</md5></game>
+</gameList>"""
+        titles = {"gdi/Illbleed (USA)/Illbleed (USA).gdi": "Illbleed",
+                  "gdi/Crazy Taxi (USA)/Crazy Taxi (USA).gdi": "Crazy Taxi",
+                  "chd/New (USA).chd": "New"}
+        output, counts, review = plan(Path("/"), "dreamcast", source, titles, lambda _: True)
+        games = ET.fromstring(output).findall("game")
+        self.assertEqual(len(games), 3)
+        self.assertEqual(counts["excluded_tracks"], 1)
+        self.assertEqual(counts["metadata_reset"], 1)
+        self.assertEqual(games[0].findtext("favorite"), "true")
+        self.assertIsNone(games[0].find("image"))
+        self.assertEqual(games[1].findtext("box"), "good.png")
+        self.assertIsNone(games[1].find("md5"))
+        self.assertEqual(plan(Path("/"), "dreamcast", output, titles, lambda _: True)[0], output)
+
+    def test_ps2_preserves_folder_and_unindexed_and_clears_wrong_art(self):
+        source = b"""<gameList><folder><name>dvd</name><path>dvd</path></folder>
+<game><path>dvd/SCUS_974.81.God of War II.iso</path><name>God of War</name><image>wrong.png</image></game>
+<game><path>cd/SLES_535.99.The Ultimate Music Quiz.iso</path><name>SLES_535.99.The Ultimate Music Quiz</name></game>
+<game><path>dvd/Missing.iso</path><name>Missing</name></game></gameList>"""
+        output, counts, review = plan(Path("/"), "ps2", source, {"dvd/SCUS_974.81.God of War II.iso": "God of War II"}, lambda p: "Missing" not in p)
+        tree = ET.fromstring(output)
+        self.assertEqual(tree.findtext("folder/path"), "dvd")
+        self.assertEqual(counts["unindexed"], 1)
+        self.assertEqual(counts["metadata_reset"], 1)
+        self.assertEqual(tree.findall("game")[1].findtext("name"), "The Ultimate Music Quiz")
+        self.assertTrue(any("Missing" in x for x in review))
+        self.assertEqual(local_title("Simpsons, The - Hit & Run (USA).iso", "ps2"), "The Simpsons - Hit & Run")
+
+    def test_unsafe_path_rejected(self):
+        for path in ("../game.iso", "/tmp/game.iso", "a/../game.iso", "a\\game.iso"):
+            with self.assertRaises(ValueError):
+                relative(path)
+
+    def test_case_variant_not_added(self):
+        source = b"<gameList><game><path>dvd/GAME.iso</path><name>Game</name></game></gameList>"
+        output, counts, review = plan(Path("/"), "ps2", source, {"dvd/Game.iso": "Game"}, lambda _: True)
+        self.assertEqual(counts["games"], 1)
+        self.assertTrue(any("Case-variant" in x for x in review))
+
+    def test_apply_refuses_changed_live_list_and_preserves_user_data(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "plan"
+            folder.mkdir()
+            (root / "Game.iso").touch()
+            old = b"<gameList/>"
+            xml = root / "gamelist.xml"
+            xml.write_bytes(old)
+            userdata = root / "gamelist-userdata.ini"
+            userdata.write_text("Game.iso:playcount=1")
+            titles = {"Game.iso": "Game"}
+            output, _, _ = plan(root, "ps2", old, titles)
+            (folder / "proposed.xml").write_bytes(output)
+            (folder / "plan.json").write_text(json.dumps({"system":"ps2","before":digest(old),"after":digest(output),"existed":True}))
+            with patch("retrodb.recalbox_sync.system_root", return_value=root), patch("retrodb.recalbox_sync.catalogue", return_value=titles):
+                xml.write_bytes(b"<gameList>changed</gameList>")
+                with self.assertRaises(ValueError):
+                    apply(root, "ps2", folder)
+                xml.write_bytes(old)
+                apply(root, "ps2", folder)
+                self.assertEqual(xml.read_bytes(), output)
+                self.assertEqual((folder / "original.xml").read_bytes(), old)
+                self.assertEqual(userdata.read_text(), "Game.iso:playcount=1")

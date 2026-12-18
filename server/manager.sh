@@ -2933,6 +2933,60 @@ megacd_audit() {
   echo '[READY] Sega Mega CD available at /library/megacd'
 }
 
+recalbox_sync() {
+  local system="${1:-}" mode="${2:---preview}" root source answer folder rc=0
+  case "$system" in dreamcast|ps2) ;; *) echo 'Usage: retrodb recalbox-sync dreamcast|ps2 [--apply]'; return 1 ;; esac
+  case "$mode" in --preview|--apply) ;; *) echo 'Choose --preview or --apply'; return 1 ;; esac
+  mount_ready || return 1
+  folder="$HOME/retrodb-exports/recalbox-sync/$system-$(date -u +%Y%m%dT%H%M%SZ)-$BASHPID"
+  mkdir -p -m 0700 "$(dirname "$folder")" || return 1
+  sudo env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.recalbox_sync preview --system "$system" --mount "$MOUNT" --folder "$folder" || return 1
+  sudo chown -R "$(id -u):$(id -g)" "$folder" || return 1
+  [[ "$mode" == "--apply" ]] || return 0
+  echo 'Stop EmulationStation on Recalbox and ensure no scraper or other writer is running.'
+  echo 'Only gamelist.xml will be replaced; user data, media files and ROMs remain untouched.'
+  prompt_read "Type SYNC $system to confirm: " answer
+  [[ "$answer" == "SYNC $system" ]] || { echo 'Cancelled.'; return 0; }
+  source="$(retronas_cifs_source)" || return 1
+  sudo install -d -m 0700 "$PILOT_ROOT" || return 1
+  if mountpoint -q "$PILOT_ROOT"; then
+    echo '[STOP] Temporary writable mount already active.'
+    return 1
+  fi
+  sudo mount -t cifs "$source" "$PILOT_ROOT" \
+    -o "rw,credentials=/etc/retrodb/retronas.credentials,vers=3.1.1,iocharset=utf8,uid=$(id -u),gid=$(id -g),file_mode=0600,dir_mode=0700,actimeo=0,cache=none,nosuid,nodev,noexec" || return 1
+  ( umask 077; sudo env PYTHONPATH=/opt/retrodb/backend /opt/retrodb/.venv/bin/python \
+    -m retrodb.recalbox_sync apply --system "$system" --mount "$PILOT_ROOT" --folder "$folder" ) || rc=$?
+  sudo umount "$PILOT_ROOT" || { echo '[STOP] Writable mount still active.'; return 1; }
+  sudo chown -R "$(id -u):$(id -g)" "$folder" || return 1
+  echo "[INFO] Preview and recovery files: $folder"
+  return "$rc"
+}
+
+recalbox_menu() {
+  local choice
+  while true; do
+    header
+    echo ' RECALBOX METADATA'
+    echo '----------------------------------------------------------------'
+    echo '  1) Dreamcast - Preview'
+    echo '  2) PlayStation 2 - Preview'
+    echo '  3) Dreamcast - Synchronise'
+    echo '  4) PlayStation 2 - Synchronise'
+    echo '  0) Back'
+    prompt_read 'Choose an option: ' choice || return 0
+    case "$choice" in
+      1) run recalbox_sync dreamcast; pause ;;
+      2) run recalbox_sync ps2; pause ;;
+      3) run recalbox_sync dreamcast --apply; pause ;;
+      4) run recalbox_sync ps2 --apply; pause ;;
+      0|q|Q) return 0 ;;
+      *) echo 'Invalid option.'; pause ;;
+    esac
+  done
+}
+
 more_menu() {
   local choice
   while true; do
@@ -2950,6 +3004,7 @@ more_menu() {
     echo '  9) Import PS2 online data    - Community CSV to offline catalogue'
     echo ' 10) Refresh XLink PS2 LAN    - Official supported-game titles'
     echo ' 11) Dreamcast Live reference - Generate patched disc checksum register'
+    echo ' 12) Recalbox metadata        - Dreamcast and PlayStation 2'
     echo
     echo '  0) Back to main menu'
     echo '----------------------------------------------------------------'
@@ -2966,6 +3021,7 @@ more_menu() {
       9) run online_import_menu; pause ;;
      10) run xlink_import_menu; pause ;;
      11) run dreamcast_patch_reference; pause ;;
+     12) recalbox_menu ;;
       0|q|Q) return 0 ;;
       '') continue ;;
       *) echo 'Invalid option.'; pause ;;
@@ -3219,6 +3275,7 @@ case "${1:-menu}" in
   patches) patch_download ;;
   patch-apply) patch_apply ;;
   status) header ;;
+  recalbox-sync) recalbox_sync "${@:2}" ;;
   dreamcast-audit) dreamcast_audit ;;
   dreamcast-patch-reference) dreamcast_patch_reference "${@:2}" ;;
   dreamcast-rename) dreamcast_rename ;;
